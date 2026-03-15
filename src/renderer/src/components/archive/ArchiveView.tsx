@@ -1,0 +1,599 @@
+import { useEffect, useState, useRef, useCallback } from 'react'
+import { useArchiveStore } from '../../stores/archiveStore'
+import {
+  Search, Trash2, FileText, Clock, Loader2, GripHorizontal,
+  CheckSquare, Square, Pencil, X, Users
+} from 'lucide-react'
+import { formatDateTime, formatDuration } from '../../lib/utils'
+import { cn } from '../../lib/utils'
+import type { MeetingRecord } from '../../types'
+import { api } from '../../lib/tauri-bridge'
+
+// Color palette for speaker badges (same as TranscriptPanel)
+const SPEAKER_COLORS = [
+  'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300',
+  'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300',
+  'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-300',
+  'bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300',
+  'bg-pink-100 text-pink-700 dark:bg-pink-900/40 dark:text-pink-300',
+  'bg-teal-100 text-teal-700 dark:bg-teal-900/40 dark:text-teal-300',
+]
+
+function getSpeakerColor(label: string): string {
+  const num = parseInt(label.replace(/\D/g, ''), 10)
+  if (isNaN(num)) return SPEAKER_COLORS[0]
+  return SPEAKER_COLORS[(num - 1) % SPEAKER_COLORS.length]
+}
+
+function formatSpeakerLabel(label: string, speakerMap?: Record<string, string>): string {
+  if (speakerMap && speakerMap[label]) {
+    return speakerMap[label]
+  }
+  const num = label.replace(/\D/g, '')
+  return `Speaker ${num}`
+}
+
+export function ArchiveView() {
+  const {
+    meetings,
+    selectedMeeting,
+    loading,
+    searchQuery,
+    loadMeetings,
+    selectMeeting,
+    deleteMeeting,
+    deleteBatch,
+    renameMeeting,
+    setSearchQuery
+  } = useArchiveStore()
+
+  const [generatingSummary, setGeneratingSummary] = useState(false)
+  const [summaryLang, setSummaryLang] = useState<'zh' | 'en'>('zh')
+
+  // Summary panel drag resize
+  const [summaryHeight, setSummaryHeight] = useState(200)
+  const isDraggingRef = useRef(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+
+  // Batch selection mode
+  const [batchMode, setBatchMode] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+
+  // Inline rename
+  const [renamingId, setRenamingId] = useState<string | null>(null)
+  const [renameValue, setRenameValue] = useState('')
+  const renameInputRef = useRef<HTMLInputElement>(null)
+
+  // Speaker rename
+  const [editingSpeaker, setEditingSpeaker] = useState<string | null>(null)
+  const [speakerNameValue, setSpeakerNameValue] = useState('')
+  const speakerInputRef = useRef<HTMLInputElement>(null)
+
+  const handleDragStart = useCallback((e: React.MouseEvent) => {
+    e.preventDefault()
+    isDraggingRef.current = true
+
+    const startY = e.clientY
+    const startHeight = summaryHeight
+
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      if (!isDraggingRef.current) return
+      const delta = startY - moveEvent.clientY
+      const containerHeight = containerRef.current?.clientHeight || 600
+      const maxHeight = containerHeight * 0.7
+      const newHeight = Math.max(80, Math.min(maxHeight, startHeight + delta))
+      setSummaryHeight(newHeight)
+    }
+
+    const onMouseUp = () => {
+      isDraggingRef.current = false
+      document.removeEventListener('mousemove', onMouseMove)
+      document.removeEventListener('mouseup', onMouseUp)
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+    }
+
+    document.body.style.cursor = 'row-resize'
+    document.body.style.userSelect = 'none'
+    document.addEventListener('mousemove', onMouseMove)
+    document.addEventListener('mouseup', onMouseUp)
+  }, [summaryHeight])
+
+  useEffect(() => {
+    loadMeetings()
+  }, [loadMeetings])
+
+  // Focus rename input when entering rename mode
+  useEffect(() => {
+    if (renamingId && renameInputRef.current) {
+      renameInputRef.current.focus()
+      renameInputRef.current.select()
+    }
+  }, [renamingId])
+
+  // Focus speaker rename input
+  useEffect(() => {
+    if (editingSpeaker && speakerInputRef.current) {
+      speakerInputRef.current.focus()
+      speakerInputRef.current.select()
+    }
+  }, [editingSpeaker])
+
+  const filteredMeetings = meetings.filter((m) => {
+    if (!searchQuery) return true
+    const query = searchQuery.toLowerCase()
+    return (
+      m.title.toLowerCase().includes(query) ||
+      m.entries.some(
+        (e) =>
+          e.originalText.toLowerCase().includes(query) ||
+          e.translatedText.toLowerCase().includes(query)
+      )
+    )
+  })
+
+  const handleGenerateSummary = async () => {
+    if (!selectedMeeting) return
+    setGeneratingSummary(true)
+    try {
+      await api.summary.generate(selectedMeeting.id)
+      await selectMeeting(selectedMeeting.id)
+    } catch (err) {
+      console.error('Failed to generate summary:', err)
+    } finally {
+      setGeneratingSummary(false)
+    }
+  }
+
+  const calculateDuration = (meeting: MeetingRecord): number => {
+    if (!meeting.endTime) return 0
+    return new Date(meeting.endTime).getTime() - new Date(meeting.startTime).getTime()
+  }
+
+  // Toggle selection of a single meeting in batch mode
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) {
+        next.delete(id)
+      } else {
+        next.add(id)
+      }
+      return next
+    })
+  }
+
+  // Select / deselect all visible meetings
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filteredMeetings.length) {
+      setSelectedIds(new Set())
+    } else {
+      setSelectedIds(new Set(filteredMeetings.map((m) => m.id)))
+    }
+  }
+
+  const handleBatchDelete = async () => {
+    if (selectedIds.size === 0) return
+    await deleteBatch(Array.from(selectedIds))
+    setSelectedIds(new Set())
+    setBatchMode(false)
+  }
+
+  const exitBatchMode = () => {
+    setBatchMode(false)
+    setSelectedIds(new Set())
+  }
+
+  // Start inline rename
+  const startRename = (meeting: MeetingRecord) => {
+    setRenamingId(meeting.id)
+    setRenameValue(meeting.title)
+  }
+
+  const confirmRename = async () => {
+    if (renamingId && renameValue.trim()) {
+      await renameMeeting(renamingId, renameValue.trim())
+    }
+    setRenamingId(null)
+    setRenameValue('')
+  }
+
+  const cancelRename = () => {
+    setRenamingId(null)
+    setRenameValue('')
+  }
+
+  // Collect unique speaker labels from the selected meeting
+  const speakerLabels = selectedMeeting
+    ? [...new Set(selectedMeeting.entries.map((e) => e.speakerLabel).filter(Boolean) as string[])]
+    : []
+
+  // Start editing a speaker name
+  const startSpeakerRename = (label: string) => {
+    setEditingSpeaker(label)
+    const currentName = selectedMeeting?.speakerMap?.[label] || ''
+    setSpeakerNameValue(currentName)
+  }
+
+  const confirmSpeakerRename = async () => {
+    if (!editingSpeaker || !selectedMeeting) {
+      setEditingSpeaker(null)
+      return
+    }
+    const newMap = { ...(selectedMeeting.speakerMap || {}) }
+    if (speakerNameValue.trim()) {
+      newMap[editingSpeaker] = speakerNameValue.trim()
+    } else {
+      delete newMap[editingSpeaker]
+    }
+    try {
+      await api.meeting.updateSpeakerMap(selectedMeeting.id, newMap)
+      // Reload the meeting to reflect changes
+      await selectMeeting(selectedMeeting.id)
+    } catch (err) {
+      console.error('Failed to update speaker map:', err)
+    }
+    setEditingSpeaker(null)
+    setSpeakerNameValue('')
+  }
+
+  const cancelSpeakerRename = () => {
+    setEditingSpeaker(null)
+    setSpeakerNameValue('')
+  }
+
+  return (
+    <div className="h-full flex">
+      {/* Meeting list */}
+      <div className="w-80 border-r border-border flex flex-col">
+        <div className="px-4 py-4 border-b border-border">
+          <div className="flex items-center justify-between mb-3">
+            <h1 className="text-lg font-semibold">会议记录</h1>
+            <div className="flex items-center gap-1">
+              {batchMode ? (
+                <>
+                  <button
+                    onClick={toggleSelectAll}
+                    className="text-xs text-primary hover:underline px-1"
+                  >
+                    {selectedIds.size === filteredMeetings.length ? '取消全选' : '全选'}
+                  </button>
+                  <button
+                    onClick={handleBatchDelete}
+                    disabled={selectedIds.size === 0}
+                    className="text-xs text-destructive hover:underline px-1 disabled:opacity-40"
+                  >
+                    删除 ({selectedIds.size})
+                  </button>
+                  <button
+                    onClick={exitBatchMode}
+                    className="p-1 rounded hover:bg-muted text-muted-foreground"
+                  >
+                    <X size={14} />
+                  </button>
+                </>
+              ) : (
+                meetings.length > 0 && (
+                  <button
+                    onClick={() => setBatchMode(true)}
+                    className="text-xs text-muted-foreground hover:text-foreground"
+                  >
+                    批量管理
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+          <div className="relative">
+            <Search
+              size={14}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+            />
+            <input
+              type="text"
+              placeholder="搜索会议..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-border bg-background"
+            />
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto">
+          {loading ? (
+            <div className="flex items-center justify-center py-8">
+              <Loader2 size={20} className="animate-spin text-muted-foreground" />
+            </div>
+          ) : filteredMeetings.length === 0 ? (
+            <div className="text-center py-8 text-sm text-muted-foreground">
+              暂无会议记录
+            </div>
+          ) : (
+            filteredMeetings.map((meeting) => (
+              <div
+                key={meeting.id}
+                onClick={() => {
+                  if (batchMode) {
+                    toggleSelect(meeting.id)
+                  } else {
+                    selectMeeting(meeting.id)
+                  }
+                }}
+                className={cn(
+                  'w-full text-left px-4 py-3 border-b border-border/50 cursor-pointer',
+                  'hover:bg-muted/50 transition-colors',
+                  !batchMode && selectedMeeting?.id === meeting.id && 'bg-muted',
+                  batchMode && selectedIds.has(meeting.id) && 'bg-primary/10'
+                )}
+              >
+                <div className="flex items-start gap-2">
+                  {/* Checkbox in batch mode */}
+                  {batchMode && (
+                    <div className="mt-0.5 shrink-0">
+                      {selectedIds.has(meeting.id) ? (
+                        <CheckSquare size={16} className="text-primary" />
+                      ) : (
+                        <Square size={16} className="text-muted-foreground" />
+                      )}
+                    </div>
+                  )}
+                  <div className="flex-1 min-w-0">
+                    {/* Inline rename */}
+                    {renamingId === meeting.id ? (
+                      <input
+                        ref={renameInputRef}
+                        value={renameValue}
+                        onChange={(e) => setRenameValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') confirmRename()
+                          if (e.key === 'Escape') cancelRename()
+                        }}
+                        onBlur={confirmRename}
+                        onClick={(e) => e.stopPropagation()}
+                        className="text-sm font-medium w-full px-1 py-0.5 rounded border border-primary bg-background outline-none"
+                      />
+                    ) : (
+                      <p className="text-sm font-medium truncate">{meeting.title}</p>
+                    )}
+                    <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
+                      <Clock size={12} />
+                      <span>{formatDateTime(meeting.startTime)}</span>
+                    </div>
+                    <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
+                      <FileText size={12} />
+                      <span>{meeting.entries.length} 条记录</span>
+                      {meeting.endTime && (
+                        <span>· {formatDuration(calculateDuration(meeting))}</span>
+                      )}
+                    </div>
+                  </div>
+                  {/* Action buttons (non-batch mode) */}
+                  {!batchMode && (
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          startRename(meeting)
+                        }}
+                        className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                        title="重命名"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          deleteMeeting(meeting.id)
+                        }}
+                        className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+                        title="删除"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Meeting detail */}
+      <div className="flex-1 flex flex-col" ref={containerRef}>
+        {selectedMeeting && !batchMode ? (
+          <>
+            {/* Detail header */}
+            <div className="px-6 py-4 border-b border-border">
+              <h2 className="text-lg font-semibold">{selectedMeeting.title}</h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                {formatDateTime(selectedMeeting.startTime)} ·{' '}
+                {selectedMeeting.sourceLanguage.toUpperCase()} →{' '}
+                {selectedMeeting.targetLanguage.toUpperCase()} ·{' '}
+                {selectedMeeting.entries.length} 条记录
+              </p>
+
+              {/* Speaker legend — click to rename */}
+              {speakerLabels.length > 0 && (
+                <div className="flex items-center gap-2 mt-2 flex-wrap">
+                  <Users size={14} className="text-muted-foreground shrink-0" />
+                  {speakerLabels.map((label) => (
+                    <div key={label} className="inline-flex items-center">
+                      {editingSpeaker === label ? (
+                        <input
+                          ref={speakerInputRef}
+                          value={speakerNameValue}
+                          onChange={(e) => setSpeakerNameValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') confirmSpeakerRename()
+                            if (e.key === 'Escape') cancelSpeakerRename()
+                          }}
+                          onBlur={confirmSpeakerRename}
+                          placeholder={`Speaker ${label.replace(/\D/g, '')}`}
+                          className="text-xs px-1.5 py-0.5 rounded border border-primary bg-background outline-none w-24"
+                        />
+                      ) : (
+                        <button
+                          onClick={() => startSpeakerRename(label)}
+                          className={`text-xs font-medium px-1.5 py-0.5 rounded cursor-pointer hover:ring-1 hover:ring-primary/50 transition-all ${getSpeakerColor(label)}`}
+                          title="点击重命名说话人"
+                        >
+                          {formatSpeakerLabel(label, selectedMeeting.speakerMap)}
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Transcript */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              {selectedMeeting.entries.map((entry) => (
+                <div key={entry.id} className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <div className="text-[10px] text-muted-foreground">
+                      {formatTimestamp(entry.timestamp)}
+                    </div>
+                    {entry.speakerLabel && (
+                      <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${getSpeakerColor(entry.speakerLabel)}`}>
+                        {formatSpeakerLabel(entry.speakerLabel, selectedMeeting.speakerMap)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-sm text-foreground/80">{entry.originalText}</div>
+                  {entry.translatedText && (
+                    <div className="text-sm text-primary">{entry.translatedText}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {/* Summary section */}
+            <div className="border-t border-border flex flex-col" style={
+              selectedMeeting.summary ? { height: summaryHeight, minHeight: 80 } : undefined
+            }>
+              {selectedMeeting.summary ? (
+                <>
+                  {/* Drag handle */}
+                  <div
+                    onMouseDown={handleDragStart}
+                    className="flex items-center justify-center h-2 cursor-row-resize hover:bg-muted/80 transition-colors group"
+                  >
+                    <GripHorizontal size={14} className="text-muted-foreground/50 group-hover:text-muted-foreground" />
+                  </div>
+                  <div className="px-6 py-2 flex items-center justify-between">
+                    <h3 className="text-sm font-semibold">AI 会议总结</h3>
+                    <div className="flex gap-1 text-xs">
+                      <button
+                        onClick={() => setSummaryLang('zh')}
+                        className={cn(
+                          'px-2 py-0.5 rounded transition-colors',
+                          summaryLang === 'zh'
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-muted-foreground hover:bg-muted'
+                        )}
+                      >
+                        中文
+                      </button>
+                      <button
+                        onClick={() => setSummaryLang('en')}
+                        className={cn(
+                          'px-2 py-0.5 rounded transition-colors',
+                          summaryLang === 'en'
+                            ? 'bg-primary text-primary-foreground'
+                            : 'text-muted-foreground hover:bg-muted'
+                        )}
+                      >
+                        EN
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex-1 overflow-y-auto px-6 pb-4 space-y-3">
+                    {(summaryLang === 'zh'
+                      ? (selectedMeeting.summary.keyPointsZh || [])
+                      : selectedMeeting.summary.keyPoints
+                    ).length > 0 && (
+                      <div>
+                        <p className="text-xs text-muted-foreground mb-1">
+                          {summaryLang === 'zh' ? '要点' : 'Key Points'}
+                        </p>
+                        <ul className="text-sm space-y-1">
+                          {(summaryLang === 'zh'
+                            ? (selectedMeeting.summary.keyPointsZh || [])
+                            : selectedMeeting.summary.keyPoints
+                          ).map((point, i) => (
+                            <li key={i} className="flex items-start gap-2">
+                              <span className="text-primary mt-0.5">•</span>
+                              <span>{point}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {(summaryLang === 'zh'
+                      ? (selectedMeeting.summary.actionItemsZh || [])
+                      : selectedMeeting.summary.actionItems
+                    ).length > 0 && (
+                      <div>
+                        <p className="text-xs text-muted-foreground mb-1">
+                          {summaryLang === 'zh' ? '待办事项' : 'Action Items'}
+                        </p>
+                        <ul className="text-sm space-y-1">
+                          {(summaryLang === 'zh'
+                            ? (selectedMeeting.summary.actionItemsZh || [])
+                            : selectedMeeting.summary.actionItems
+                          ).map((item, i) => (
+                            <li key={i} className="flex items-start gap-2">
+                              <span className="text-yellow-500 mt-0.5">□</span>
+                              <span>{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <div className="px-6 py-4">
+                  <button
+                    onClick={handleGenerateSummary}
+                    disabled={
+                      generatingSummary || selectedMeeting.entries.length === 0
+                    }
+                    className={cn(
+                      'px-4 py-2 rounded-lg text-sm font-medium',
+                      'bg-primary text-primary-foreground hover:bg-primary/90',
+                      'disabled:opacity-50 disabled:cursor-not-allowed',
+                      'transition-colors'
+                    )}
+                  >
+                    {generatingSummary ? (
+                      <span className="flex items-center gap-2">
+                        <Loader2 size={14} className="animate-spin" />
+                        正在生成总结...
+                      </span>
+                    ) : (
+                      '生成 AI 总结'
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="flex-1 flex items-center justify-center text-muted-foreground">
+            <p>{batchMode ? '批量管理模式 — 在左侧选择会议' : '选择一个会议查看详情'}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function formatTimestamp(ms: number): string {
+  const totalSeconds = Math.floor(ms / 1000)
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`
+}

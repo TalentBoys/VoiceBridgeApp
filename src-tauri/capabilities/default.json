@@ -1,0 +1,12 @@
+{
+  "identifier": "default",
+  "description": "Default capabilities for VoiceBridge",
+  "windows": ["*"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-start-dragging",
+    "shell:allow-open",
+    "clipboard-manager:allow-write-text",
+    "clipboard-manager:allow-read-text"
+  ]
+}

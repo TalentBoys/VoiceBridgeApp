@@ -1,0 +1,164 @@
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingRecord {
+    pub id: String,
+    pub title: String,
+    pub start_time: String,
+    pub end_time: Option<String>,
+    pub status: String,
+    pub source_language: String,
+    pub target_language: String,
+    pub audio_source: String,
+    pub entries: Vec<TranscriptEntry>,
+    pub summary: Option<MeetingSummary>,
+    /// Speaker label -> display name mapping (e.g. "S1" -> "John")
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker_map: Option<HashMap<String, String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscriptEntry {
+    pub id: String,
+    pub timestamp: f64,
+    pub original_text: String,
+    pub translated_text: String,
+    pub source_language: String,
+    /// Speaker label extracted from model output (e.g. "S1", "S2")
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker_label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingSummary {
+    pub provider: String,
+    pub generated_at: String,
+    pub key_points: Vec<String>,
+    pub action_items: Vec<String>,
+    pub full_summary: String,
+    pub key_points_zh: Vec<String>,
+    pub action_items_zh: Vec<String>,
+    pub full_summary_zh: String,
+}
+
+pub struct MeetingStoreState {
+    pub data_dir: Mutex<PathBuf>,
+    /// ID of the currently active (recording) meeting, if any.
+    pub active_meeting_id: Mutex<Option<String>>,
+}
+
+impl MeetingStoreState {
+    pub fn new() -> Self {
+        let data_dir = dirs::data_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("com.voicebridge.app")
+            .join("meetings");
+        fs::create_dir_all(&data_dir).ok();
+        Self {
+            data_dir: Mutex::new(data_dir),
+            active_meeting_id: Mutex::new(None),
+        }
+    }
+
+    pub fn set_data_dir(&self, dir: &str) {
+        let path = PathBuf::from(dir);
+        fs::create_dir_all(&path).ok();
+        *self.data_dir.lock().unwrap() = path;
+    }
+
+    fn file_path(&self, id: &str) -> PathBuf {
+        self.data_dir.lock().unwrap().join(format!("{}.json", id))
+    }
+
+    pub fn save(&self, meeting: &MeetingRecord) -> Result<(), String> {
+        let path = self.file_path(&meeting.id);
+        let json = serde_json::to_string_pretty(meeting).map_err(|e| e.to_string())?;
+        fs::write(path, json).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn load(&self, id: &str) -> Result<Option<MeetingRecord>, String> {
+        let path = self.file_path(id);
+        if !path.exists() {
+            return Ok(None);
+        }
+        let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let meeting: MeetingRecord = serde_json::from_str(&content).map_err(|e| e.to_string())?;
+        Ok(Some(meeting))
+    }
+
+    pub fn list(&self) -> Result<Vec<MeetingRecord>, String> {
+        let dir = self.data_dir.lock().map_err(|e| e.to_string())?;
+        if !dir.exists() {
+            return Ok(Vec::new());
+        }
+        let mut meetings = Vec::new();
+        let entries = fs::read_dir(&*dir).map_err(|e| e.to_string())?;
+        for entry in entries {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+            if path.extension().map_or(false, |ext| ext == "json") {
+                match fs::read_to_string(&path) {
+                    Ok(content) => {
+                        if let Ok(meeting) = serde_json::from_str::<MeetingRecord>(&content) {
+                            meetings.push(meeting);
+                        }
+                    }
+                    Err(e) => log::warn!("Failed to read meeting file {:?}: {}", path, e),
+                }
+            }
+        }
+        // Sort by start time descending
+        meetings.sort_by(|a, b| b.start_time.cmp(&a.start_time));
+        Ok(meetings)
+    }
+
+    pub fn delete(&self, id: &str) -> Result<bool, String> {
+        let path = self.file_path(id);
+        if !path.exists() {
+            return Ok(false);
+        }
+        fs::remove_file(path).map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    pub fn set_active(&self, id: Option<&str>) {
+        *self.active_meeting_id.lock().unwrap() = id.map(|s| s.to_string());
+    }
+
+    pub fn get_active_id(&self) -> Option<String> {
+        self.active_meeting_id.lock().unwrap().clone()
+    }
+
+    /// Append a transcript entry to the active meeting file.
+    pub fn append_entry(&self, entry: &TranscriptEntry) -> Result<(), String> {
+        let id = self.get_active_id().ok_or("No active meeting")?;
+        let mut meeting = self.load(&id)?.ok_or("Active meeting file not found")?;
+        meeting.entries.push(entry.clone());
+        self.save(&meeting)
+    }
+
+    /// Update a transcript entry's translated text by entry ID in the active meeting file.
+    pub fn update_entry_translation(&self, entry_id: &str, translated_text: &str) -> Result<(), String> {
+        let id = self.get_active_id().ok_or("No active meeting")?;
+        let mut meeting = self.load(&id)?.ok_or("Active meeting file not found")?;
+        if let Some(entry) = meeting.entries.iter_mut().find(|e| e.id == entry_id) {
+            entry.translated_text = translated_text.to_string();
+        }
+        self.save(&meeting)
+    }
+
+    /// Update the speaker_map for a meeting (rename speakers).
+    pub fn update_speaker_map(&self, id: &str, speaker_map: HashMap<String, String>) -> Result<(), String> {
+        let mut meeting = self.load(id)?.ok_or(format!("Meeting not found: {}", id))?;
+        meeting.speaker_map = Some(speaker_map);
+        self.save(&meeting)
+    }
+}

@@ -1,0 +1,16 @@
+node_modules/
+out/
+dist/
+*.dmg
+.DS_Store
+data/meetings/*.json
+
+# Tauri
+src-tauri/target/
+src-tauri/gen/
+
+# TypeScript build info
+*.tsbuildinfo
+
+# Test scripts output
+/tmp/

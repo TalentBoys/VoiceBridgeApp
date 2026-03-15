@@ -1,0 +1,139 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppSettings {
+    pub theme: String,
+    pub audio: AudioSettings,
+    pub translation: TranslationSettings,
+    pub providers: ProviderSettings,
+    pub api: ApiSettings,
+    pub meeting: MeetingSettings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioSettings {
+    pub input_device_id: String,
+    pub sample_rate: u32,
+    pub enable_tts: bool,
+    pub tts_voice: String,
+    pub tts_model: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranslationSettings {
+    pub source_language: String,
+    pub target_language: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderSettings {
+    pub summary: String,
+    #[serde(default = "default_translation_model")]
+    pub translation: String,
+}
+
+fn default_translation_model() -> String {
+    "gemini-3.1-flash-lite".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiSettings {
+    pub base_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingSettings {
+    pub auto_save: bool,
+    pub data_directory: String,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        let data_dir = dirs::data_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("com.voicebridge.app")
+            .join("meetings");
+
+        Self {
+            theme: "system".to_string(),
+            audio: AudioSettings {
+                input_device_id: String::new(),
+                sample_rate: 24000,
+                enable_tts: false,
+                tts_voice: "alloy".to_string(),
+                tts_model: "tts-1".to_string(),
+            },
+            translation: TranslationSettings {
+                source_language: "en".to_string(),
+                target_language: "zh".to_string(),
+            },
+            providers: ProviderSettings {
+                summary: "claude-sonnet-4-6".to_string(),
+                translation: "gemini-3.1-flash-lite".to_string(),
+            },
+            api: ApiSettings {
+                base_url: "http://localhost:3000".to_string(),
+            },
+            meeting: MeetingSettings {
+                auto_save: true,
+                data_directory: data_dir.to_string_lossy().to_string(),
+            },
+        }
+    }
+}
+
+pub struct SettingsState {
+    pub inner: Mutex<AppSettings>,
+    pub file_path: Mutex<PathBuf>,
+}
+
+impl SettingsState {
+    pub fn new() -> Self {
+        let config_dir = dirs::data_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("com.voicebridge.app");
+        fs::create_dir_all(&config_dir).ok();
+
+        let file_path = config_dir.join("settings.json");
+        let settings = if file_path.exists() {
+            match fs::read_to_string(&file_path) {
+                Ok(content) => serde_json::from_str(&content).unwrap_or_default(),
+                Err(_) => AppSettings::default(),
+            }
+        } else {
+            let defaults = AppSettings::default();
+            if let Ok(json) = serde_json::to_string_pretty(&defaults) {
+                fs::write(&file_path, json).ok();
+            }
+            defaults
+        };
+
+        // Ensure meeting data directory exists
+        let meeting_dir = &settings.meeting.data_directory;
+        if !meeting_dir.is_empty() {
+            fs::create_dir_all(meeting_dir).ok();
+        }
+
+        log::info!("Settings loaded from {:?}", file_path);
+
+        Self {
+            inner: Mutex::new(settings),
+            file_path: Mutex::new(file_path),
+        }
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        let settings = self.inner.lock().map_err(|e| e.to_string())?;
+        let path = self.file_path.lock().map_err(|e| e.to_string())?;
+        let json = serde_json::to_string_pretty(&*settings).map_err(|e| e.to_string())?;
+        fs::write(&*path, json).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+}
