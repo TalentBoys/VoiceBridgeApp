@@ -67,6 +67,7 @@ npm run tauri:dev
 
 # 构建生产版本
 npm run tauri:build
+# 产物位于: src-tauri/target/release/bundle/dmg/*.dmg (macOS)
 
 # 类型检查
 npm run typecheck

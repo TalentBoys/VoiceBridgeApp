@@ -67,6 +67,7 @@ npm run tauri:dev
 
 # Build for production
 npm run tauri:build
+# Output: src-tauri/target/release/bundle/dmg/*.dmg (macOS)
 
 # Type check
 npm run typecheck
