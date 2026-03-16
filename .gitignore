@@ -20,3 +20,10 @@ src-tauri/gen/
 
 # Claude Code
 .claude/
+CLAUDE.md
+
+# Test/debug scripts
+scripts/
+
+# Old assets
+src-tauri/icons/voiceBridge_old.png
