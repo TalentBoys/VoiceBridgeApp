@@ -1,0 +1,35 @@
+{
+  "appName": "VoiceBridge",
+  "nav": {
+    "meeting": "Meeting",
+    "learning": "Learning",
+    "archive": "Archive",
+    "settings": "Settings"
+  },
+  "status": {
+    "connected": "Connected",
+    "connecting": "Connecting",
+    "disconnected": "Disconnected",
+    "error": "Error",
+    "recording": "Recording",
+    "paused": "Paused"
+  },
+  "actions": {
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "delete": "Delete",
+    "back": "Back",
+    "save": "Save",
+    "copy": "Copy",
+    "close": "Close",
+    "search": "Search",
+    "selectAll": "Select All",
+    "deselectAll": "Deselect All",
+    "copied": "Copied"
+  },
+  "recommended": "(Recommended)",
+  "autoDetect": "Auto Detect",
+  "noData": "No data",
+  "loading": "Loading...",
+  "meetingInProgress": "Meeting in progress"
+}

@@ -1,5 +1,6 @@
 export const DEFAULT_SETTINGS = {
   theme: 'system' as const,
+  language: '',
   audio: {
     inputDeviceId: '',
     sampleRate: 24000,
@@ -16,16 +17,19 @@ export const DEFAULT_SETTINGS = {
     translation: 'gemini-3.1-flash-lite'
   },
   api: {
-    baseUrl: 'http://localhost:3000'
+    baseUrl: 'http://localhost:3000',
+    apiKey: ''
   },
   meeting: {
     autoSave: true,
-    dataDirectory: ''
+    dataDirectory: '',
+    recordingDirectory: '',
+    enableRecording: true
   }
 }
 
 export const SUPPORTED_LANGUAGES = [
-  { code: 'auto', label: '自动检测', englishName: 'the spoken language' },
+  { code: 'auto', label: 'auto', englishName: 'the spoken language' },
   { code: 'en', label: 'English', englishName: 'English' },
   { code: 'zh', label: '中文', englishName: 'Chinese (Mandarin)' },
   { code: 'ja', label: '日本語', englishName: 'Japanese' },
@@ -39,15 +43,16 @@ export const SUMMARY_MODELS = [
   { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
   { id: 'claude-opus-4-6', label: 'Claude Opus 4.6' },
   { id: 'gpt-5', label: 'GPT-5' },
-  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' }
+  { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro' },
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' }
 ]
 
 export const TRANSLATION_MODELS = [
-  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite (快速)' },
-  { id: 'gpt-4o-mini', label: 'GPT-4o Mini' },
-  { id: 'gpt-5', label: 'GPT-5' },
-  { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
-  { id: 'claude-haiku-4-5-20251001', label: 'Claude Haiku 4.5 (快速)' }
+  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite', recommended: true },
+  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', recommended: false },
+  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', recommended: false },
+  { id: 'gpt-5', label: 'GPT-5', recommended: false },
+  { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', recommended: false }
 ]
 
 export const TTS_VOICES = [

@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::Emitter;
 
+use super::audio_recorder::AudioRecorderState;
 use super::realtime::{send_audio_chunk, RealtimeState};
 
 /// cpal::Stream is NOT Send — wrap it so we can store in a static.
@@ -33,6 +34,7 @@ const CHUNK_SAMPLES: usize = 1024;
 pub fn start(
     device_name: &str,
     realtime_state: RealtimeState,
+    audio_recorder: &AudioRecorderState,
     rt_handle: tokio::runtime::Handle,
     app: tauri::AppHandle,
 ) -> Result<(), String> {
@@ -71,6 +73,9 @@ pub fn start(
 
     // Fractional resampler state
     let mut resample_pos: f64 = 0.0;
+
+    // Clone recorder for the cpal closure (Arc-based, cheap clone)
+    let recorder_clone = audio_recorder.clone();
 
     let stream = device
         .build_input_stream(
@@ -128,8 +133,9 @@ pub fn start(
                                 base64::engine::general_purpose::STANDARD.encode(&bytes);
 
                             let rs = realtime_state.cloned();
+                            let rec = recorder_clone.clone();
                             rt_handle.spawn(async move {
-                                if let Err(e) = send_audio_chunk(rs, &b64).await {
+                                if let Err(e) = send_audio_chunk(rs, &rec, &b64).await {
                                     log::error!("audio_input send error: {}", e);
                                 }
                             });

@@ -1,9 +1,12 @@
 node_modules/
-out/
 dist/
 *.dmg
 .DS_Store
 data/meetings/*.json
+
+# Recording output
+Voice/
+*.wav
 
 # Tauri
 src-tauri/target/

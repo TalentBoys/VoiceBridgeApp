@@ -1,5 +1,6 @@
 use crate::state::settings::SettingsState;
 use crate::services::realtime::RealtimeState;
+use crate::services::audio_recorder::AudioRecorderState;
 use tauri::{AppHandle, State};
 
 #[tauri::command]
@@ -9,9 +10,9 @@ pub async fn realtime_connect(
     realtime_state: State<'_, RealtimeState>,
     settings_state: State<'_, SettingsState>,
 ) -> Result<bool, String> {
-    let base_url = {
+    let (base_url, api_key) = {
         let s = settings_state.inner.lock().map_err(|e| e.to_string())?;
-        s.api.base_url.clone()
+        (s.api.base_url.clone(), s.api.api_key.clone())
     };
 
     let source_language = config.get("sourceLanguage").and_then(|v| v.as_str()).unwrap_or("en").to_string();
@@ -23,6 +24,7 @@ pub async fn realtime_connect(
         realtime_state.cloned(),
         app,
         &base_url,
+        &api_key,
         &source_language,
         &target_language,
         enable_tts,
@@ -52,8 +54,13 @@ pub async fn realtime_get_state(
 pub async fn realtime_send_audio_chunk(
     base64_audio: String,
     realtime_state: State<'_, RealtimeState>,
+    audio_recorder: State<'_, AudioRecorderState>,
 ) -> Result<(), String> {
-    crate::services::realtime::send_audio_chunk(realtime_state.cloned(), &base64_audio).await
+    crate::services::realtime::send_audio_chunk(
+        realtime_state.cloned(),
+        &audio_recorder,
+        &base64_audio,
+    ).await
 }
 
 /// Start native audio capture via cpal (for virtual devices like BlackHole that
@@ -63,9 +70,10 @@ pub async fn realtime_start_native_capture(
     device_name: String,
     app: AppHandle,
     realtime_state: State<'_, RealtimeState>,
+    audio_recorder: State<'_, AudioRecorderState>,
 ) -> Result<bool, String> {
     let rt = tokio::runtime::Handle::current();
-    crate::services::audio_input::start(&device_name, realtime_state.cloned(), rt, app)?;
+    crate::services::audio_input::start(&device_name, realtime_state.cloned(), &audio_recorder, rt, app)?;
     Ok(true)
 }
 

@@ -1,0 +1,45 @@
+{
+  "title": "会议记录",
+  "search": "搜索会议...",
+  "noMeetings": "暂无会议记录",
+  "noMeetingsDesc": "完成会议后，记录将显示在这里",
+  "noSearchResults": "未找到匹配的会议",
+  "selectedCount": "已选择 {{count}} 项",
+  "deleteSelected": "删除所选",
+  "deleteConfirm": "确定要删除选中的 {{count}} 条会议记录吗？",
+  "deleteSingle": "确定要删除这条会议记录吗？",
+  "meetingDetail": {
+    "title": "会议详情",
+    "selectPrompt": "选择一条会议记录查看详情",
+    "duration": "时长",
+    "entries": "条记录",
+    "speakers": "发言人",
+    "renameSpeaker": "重命名发言人",
+    "transcript": "转录记录",
+    "emptyTranscript": "暂无转录记录"
+  },
+  "summary": {
+    "title": "AI 摘要",
+    "generate": "生成 AI 摘要",
+    "generating": "正在生成摘要...",
+    "keyPoints": "要点",
+    "actionItems": "行动项",
+    "fullSummary": "完整摘要",
+    "bilingual": "双语",
+    "chinese": "中文",
+    "english": "英文",
+    "noSummary": "暂无摘要",
+    "noSummaryDesc": "点击上方按钮生成 AI 摘要"
+  },
+  "batchManage": "批量管理",
+  "batchModeHint": "批量管理模式 — 在左侧选择会议",
+  "rename": "重命名",
+  "audio": {
+    "play": "播放录音",
+    "pause": "暂停播放"
+  },
+  "time": {
+    "today": "今天",
+    "yesterday": "昨天"
+  }
+}

@@ -50,6 +50,7 @@ pub async fn connect(
     realtime_state: RealtimeState,
     app: AppHandle,
     base_url: &str,
+    api_key: &str,
     source_language: &str,
     target_language: &str,
     enable_tts: bool,
@@ -65,7 +66,19 @@ pub async fn connect(
 
     log::info!("Connecting to: {}", url);
 
-    let (ws_stream, _) = tokio_tungstenite::connect_async(&url)
+    // Build WebSocket request with optional Authorization header
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+    let mut request = url.into_client_request()
+        .map_err(|e| format!("Failed to build WebSocket request: {}", e))?;
+    if !api_key.is_empty() {
+        request.headers_mut().insert(
+            "Authorization",
+            format!("Bearer {}", api_key).parse()
+                .map_err(|e: tokio_tungstenite::tungstenite::http::header::InvalidHeaderValue| e.to_string())?,
+        );
+    }
+
+    let (ws_stream, _) = tokio_tungstenite::connect_async(request)
         .await
         .map_err(|e| format!("WebSocket connection failed: {}", e))?;
 
@@ -78,15 +91,12 @@ pub async fn connect(
         "You are a real-time speech translator.\n\
          Your ONLY job is to translate spoken {} into {}.\n\
          Rules:\n\
-         - Identify speakers by their voice. Prefix EVERY translation with a speaker tag like [S1], [S2], etc. \
-           The same voice must always get the same tag. Different voices get different tags.\n\
-         - After the speaker tag, output ONLY the {} translation, nothing else.\n\
+         - Output ONLY the {} translation, nothing else.\n\
          - Do NOT repeat or echo the original {} speech.\n\
          - Do NOT add explanations, notes, or commentary.\n\
          - Preserve technical terms, acronyms, product names, and proper nouns in their original English form \
            (e.g. API, SDK, Kubernetes, Sprint, CI/CD, SAP, HANA, Pull Request).\n\
-         - Be natural, accurate, and concise.\n\
-         Example output: [S1] This is the translation.",
+         - Be natural, accurate, and concise.",
         source_name, target_name, target_name, source_name
     );
 
@@ -150,7 +160,7 @@ pub async fn connect(
                 }
                 Err(e) => {
                     log::error!("WebSocket read error: {}", e);
-                    emit_state(&app_clone, "error");
+                    emit_state(&app_clone, "disconnected");
                     break;
                 }
                 _ => {}
@@ -185,7 +195,16 @@ pub async fn disconnect(realtime_state: RealtimeState) -> Result<bool, String> {
     Ok(true)
 }
 
-pub async fn send_audio_chunk(realtime_state: RealtimeState, base64_audio: &str) -> Result<(), String> {
+use super::audio_recorder::AudioRecorderState;
+
+pub async fn send_audio_chunk(
+    realtime_state: RealtimeState,
+    audio_recorder: &AudioRecorderState,
+    base64_audio: &str,
+) -> Result<(), String> {
+    // Fire-and-forget: record audio before WebSocket send
+    audio_recorder.write_chunk(base64_audio);
+
     let mut guard = realtime_state.0.lock().await;
     if let Some(ref mut session) = *guard {
         if session.state == "connected" {
@@ -203,24 +222,6 @@ pub async fn send_audio_chunk(realtime_state: RealtimeState, base64_audio: &str)
     Ok(())
 }
 
-/// Parse a speaker label prefix like `[S1]` or `[S2]` from the beginning of text.
-/// Returns (optional speaker label without brackets, remaining text trimmed).
-fn parse_speaker_label(text: &str) -> (Option<String>, String) {
-    let trimmed = text.trim();
-    if !trimmed.starts_with("[S") {
-        return (None, trimmed.to_string());
-    }
-    if let Some(end) = trimmed.find(']') {
-        let tag = &trimmed[1..end]; // e.g. "S1"
-        // Validate format: must be 'S' followed by digits
-        if tag.len() >= 2 && tag.chars().skip(1).all(|c| c.is_ascii_digit()) {
-            let rest = trimmed[end + 1..].trim().to_string();
-            return (Some(tag.to_string()), rest);
-        }
-    }
-    (None, trimmed.to_string())
-}
-
 fn route_event(app: &AppHandle, event: &serde_json::Value) {
     let event_type = event.get("type").and_then(|v| v.as_str()).unwrap_or("");
 
@@ -234,17 +235,12 @@ fn route_event(app: &AppHandle, event: &serde_json::Value) {
 
         // Transcription
         "conversation.item.input_audio_transcription.completed" => {
-            let transcript = event.get("transcript").and_then(|v| v.as_str()).unwrap_or("");
-            let (speaker, clean_text) = parse_speaker_label(transcript);
-            log::info!("Original transcript: \"{}\" (speaker: {:?})", clean_text, speaker);
-            let mut payload = serde_json::json!({
-                "text": clean_text,
+            let transcript = event.get("transcript").and_then(|v| v.as_str()).unwrap_or("").trim();
+            log::info!("Original transcript: \"{}\"", transcript);
+            app.emit("realtime:original-transcript", serde_json::json!({
+                "text": transcript,
                 "itemId": event.get("item_id").and_then(|v| v.as_str()).unwrap_or("")
-            });
-            if let Some(ref label) = speaker {
-                payload["speakerLabel"] = serde_json::json!(label);
-            }
-            app.emit("realtime:original-transcript", payload).ok();
+            })).ok();
         }
 
         // Translation deltas
@@ -263,17 +259,12 @@ fn route_event(app: &AppHandle, event: &serde_json::Value) {
             let text = event.get("transcript")
                 .or_else(|| event.get("text"))
                 .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let (speaker, clean_text) = parse_speaker_label(text);
-            log::info!("Translation done: \"{}\" (speaker: {:?})", clean_text, speaker);
-            let mut payload = serde_json::json!({
-                "text": clean_text,
+                .unwrap_or("").trim();
+            log::info!("Translation done: \"{}\"", text);
+            app.emit("realtime:translation-done", serde_json::json!({
+                "text": text,
                 "responseId": event.get("response_id").and_then(|v| v.as_str()).unwrap_or("")
-            });
-            if let Some(ref label) = speaker {
-                payload["speakerLabel"] = serde_json::json!(label);
-            }
-            app.emit("realtime:translation-done", payload).ok();
+            })).ok();
         }
 
         // TTS audio

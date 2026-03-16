@@ -1,6 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { Eye, EyeOff, FolderOpen } from 'lucide-react'
+import { open } from '@tauri-apps/plugin-dialog'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useAudioDevices } from '../../hooks/useAudioDevices'
+import { useTranslation, type Locale } from '../../i18n'
 import {
   SUPPORTED_LANGUAGES,
   SUMMARY_MODELS,
@@ -8,9 +11,21 @@ import {
   TTS_VOICES
 } from '../../lib/constants'
 
+// Language options for the display language selector
+const DISPLAY_LANGUAGE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: 'auto', label: 'Auto Detect' },
+  { value: 'zh-CN', label: '简体中文' },
+  { value: 'en', label: 'English' },
+  { value: 'ja', label: '日本語' }
+]
+
 export function SettingsView() {
   const { settings, loaded, loadSettings, updateSettings } = useSettingsStore()
-  const { devices, loading: devicesLoading, hasVirtualDevice, virtualDevices } = useAudioDevices()
+  const { devices, hasVirtualDevice, virtualDevices } = useAudioDevices()
+  const { t, setLocale } = useTranslation()
+
+  // Toggle visibility of the API key field
+  const [showApiKey, setShowApiKey] = useState(false)
 
   useEffect(() => {
     if (!loaded) {
@@ -21,22 +36,48 @@ export function SettingsView() {
   if (!loaded) {
     return (
       <div className="flex items-center justify-center h-full text-muted-foreground">
-        加载设置...
+        {t('common.loading')}
       </div>
     )
+  }
+
+  // Build the label for a translation model, appending recommended tag if applicable
+  function translationModelLabel(m: { label: string; recommended: boolean }) {
+    if (m.recommended) {
+      return `${m.label} ${t('common.recommended')}`
+    }
+    return m.label
+  }
+
+  // Handle display language change, updating both settings and active locale
+  function handleLanguageChange(value: string) {
+    updateSettings({ language: value })
+    if (value !== 'auto') {
+      setLocale(value as Locale)
+    }
+  }
+
+  // Open folder picker for recording directory
+  async function handleBrowseRecordingDir() {
+    const selected = await open({ directory: true, multiple: false })
+    if (selected) {
+      updateSettings({
+        meeting: { ...settings.meeting, recordingDirectory: selected as string }
+      })
+    }
   }
 
   return (
     <div className="h-full overflow-y-auto">
       <div className="max-w-2xl mx-auto px-6 py-6 space-y-8">
         <div>
-          <h1 className="text-lg font-semibold">设置</h1>
-          <p className="text-sm text-muted-foreground mt-1">配置应用参数</p>
+          <h1 className="text-lg font-semibold">{t('settings.title')}</h1>
+          <p className="text-sm text-muted-foreground mt-1">{t('settings.subtitle')}</p>
         </div>
 
         {/* API Settings */}
-        <Section title="API 连接">
-          <Field label="API 地址">
+        <Section title={t('settings.sections.api')}>
+          <Field label={t('settings.api.baseUrl')}>
             <input
               type="text"
               value={settings.api.baseUrl}
@@ -44,14 +85,42 @@ export function SettingsView() {
                 updateSettings({ api: { ...settings.api, baseUrl: e.target.value } })
               }
               className="input-field"
-              placeholder="http://localhost:3000"
+              placeholder={t('settings.api.baseUrlPlaceholder')}
             />
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.api.baseUrlDesc')}
+            </p>
+          </Field>
+          <Field label={t('settings.api.apiKey')}>
+            <div className="relative">
+              <input
+                type={showApiKey ? 'text' : 'password'}
+                value={settings.api.apiKey}
+                onChange={(e) =>
+                  updateSettings({ api: { ...settings.api, apiKey: e.target.value } })
+                }
+                className="input-field pr-10"
+                placeholder={t('settings.api.apiKeyPlaceholder')}
+              />
+              <button
+                type="button"
+                onClick={() => setShowApiKey(!showApiKey)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground transition-colors"
+                title={showApiKey ? t('settings.api.apiKeyHide') : t('settings.api.apiKeyShow')}
+              >
+                {showApiKey && <EyeOff className="w-4 h-4" />}
+                {!showApiKey && <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.api.apiKeyDesc')}
+            </p>
           </Field>
         </Section>
 
         {/* Translation Settings */}
-        <Section title="翻译设置">
-          <Field label="源语言">
+        <Section title={t('settings.sections.translation')}>
+          <Field label={t('settings.translation.sourceLanguage')}>
             <select
               value={settings.translation.sourceLanguage}
               onChange={(e) =>
@@ -61,14 +130,17 @@ export function SettingsView() {
               }
               className="input-field"
             >
-              {SUPPORTED_LANGUAGES.map((lang) => (
-                <option key={lang.code} value={lang.code}>
-                  {lang.label}
-                </option>
-              ))}
+              {SUPPORTED_LANGUAGES.map((lang) => {
+                const label = lang.code === 'auto' ? t('common.autoDetect') : lang.label
+                return (
+                  <option key={lang.code} value={lang.code}>
+                    {label}
+                  </option>
+                )
+              })}
             </select>
           </Field>
-          <Field label="目标语言">
+          <Field label={t('settings.translation.targetLanguage')}>
             <select
               value={settings.translation.targetLanguage}
               onChange={(e) =>
@@ -85,7 +157,7 @@ export function SettingsView() {
               ))}
             </select>
           </Field>
-          <Field label="翻译兜底模型">
+          <Field label={t('settings.translation.fallbackModel')}>
             <select
               value={settings.providers.translation}
               onChange={(e) =>
@@ -97,19 +169,19 @@ export function SettingsView() {
             >
               {TRANSLATION_MODELS.map((m) => (
                 <option key={m.id} value={m.id}>
-                  {m.label}
+                  {translationModelLabel(m)}
                 </option>
               ))}
             </select>
             <p className="text-xs text-muted-foreground mt-1">
-              当实时翻译超时未响应时，使用此模型进行兜底翻译
+              {t('settings.translation.fallbackModelDesc')}
             </p>
           </Field>
         </Section>
 
         {/* Audio Settings */}
-        <Section title="音频设置">
-          <Field label="输入设备">
+        <Section title={t('settings.sections.audio')}>
+          <Field label={t('settings.audio.inputDevice')}>
             <select
               value={settings.audio.inputDeviceId}
               onChange={(e) =>
@@ -119,17 +191,18 @@ export function SettingsView() {
               }
               className="input-field"
             >
-              <option value="">自动选择</option>
+              <option value="">{t('settings.audio.autoSelect')}</option>
               {devices.map((d) => {
+                // Keep device tags in English since they are technical device names
                 let tag = ''
                 if (d.isVirtualDevice) {
                   switch (d.virtualType) {
-                    case 'blackhole': tag = ' (BlackHole - 系统音频)'; break
-                    case 'teams': tag = ' (Teams 音频)'; break
-                    case 'zoom': tag = ' (Zoom 音频)'; break
-                    case 'loopback': tag = ' (Loopback - 系统音频)'; break
-                    case 'soundflower': tag = ' (Soundflower - 系统音频)'; break
-                    default: tag = ' (虚拟设备)'
+                    case 'blackhole': tag = ' (BlackHole)'; break
+                    case 'teams': tag = ' (Teams Audio)'; break
+                    case 'zoom': tag = ' (Zoom Audio)'; break
+                    case 'loopback': tag = ' (Loopback)'; break
+                    case 'soundflower': tag = ' (Soundflower)'; break
+                    default: tag = ` (${t('settings.audio.virtualDeviceTip')})`
                   }
                 }
                 return (
@@ -141,24 +214,26 @@ export function SettingsView() {
             </select>
             {hasVirtualDevice && !settings.audio.inputDeviceId && (
               <p className="text-xs text-blue-600 mt-1">
-                检测到虚拟音频设备：{virtualDevices.map((d) => d.label).join('、')}。
-                选择虚拟设备可捕获系统/应用音频。
+                {t('settings.audio.virtualDeviceDetected', {
+                  devices: virtualDevices.map((d) => d.label).join(', ')
+                })}
               </p>
             )}
             {!hasVirtualDevice && !settings.audio.inputDeviceId && (
               <p className="text-xs text-muted-foreground mt-1">
-                未检测到虚拟音频设备。使用内置麦克风可正常工作。如需捕获系统音频，可安装 BlackHole 2ch。
+                {t('settings.audio.noVirtualDeviceHint')}
               </p>
             )}
             {settings.audio.inputDeviceId && (
               <p className="text-xs text-muted-foreground mt-1">
                 {devices.find((d) => d.deviceId === settings.audio.inputDeviceId)?.isVirtualDevice
-                  ? '当前使用虚拟设备，将捕获系统/应用音频。'
-                  : '当前使用物理麦克风录音。'}
+                  && t('settings.audio.usingVirtualDevice')}
+                {!devices.find((d) => d.deviceId === settings.audio.inputDeviceId)?.isVirtualDevice
+                  && t('settings.audio.usingPhysicalMic')}
               </p>
             )}
           </Field>
-          <Field label="采样率">
+          <Field label={t('settings.audio.sampleRate')}>
             <select
               value={settings.audio.sampleRate}
               onChange={(e) =>
@@ -168,7 +243,7 @@ export function SettingsView() {
               }
               className="input-field"
             >
-              <option value={24000}>24000 Hz (推荐)</option>
+              <option value={24000}>24000 Hz {t('common.recommended')}</option>
               <option value={16000}>16000 Hz</option>
               <option value={44100}>44100 Hz</option>
               <option value={48000}>48000 Hz</option>
@@ -177,8 +252,8 @@ export function SettingsView() {
         </Section>
 
         {/* TTS Settings */}
-        <Section title="语音合成 (TTS)">
-          <Field label="启用 TTS">
+        <Section title={t('settings.sections.tts')}>
+          <Field label={t('settings.tts.enable')}>
             <label className="flex items-center gap-2">
               <input
                 type="checkbox"
@@ -190,10 +265,10 @@ export function SettingsView() {
                 }
                 className="rounded border-border"
               />
-              <span className="text-sm text-muted-foreground">自动朗读翻译结果</span>
+              <span className="text-sm text-muted-foreground">{t('settings.tts.enableDesc')}</span>
             </label>
           </Field>
-          <Field label="语音">
+          <Field label={t('settings.tts.voice')}>
             <select
               value={settings.audio.ttsVoice}
               onChange={(e) =>
@@ -210,7 +285,7 @@ export function SettingsView() {
               ))}
             </select>
           </Field>
-          <Field label="TTS 模型">
+          <Field label={t('settings.tts.model')}>
             <select
               value={settings.audio.ttsModel}
               onChange={(e) =>
@@ -220,15 +295,15 @@ export function SettingsView() {
               }
               className="input-field"
             >
-              <option value="tts-1">TTS-1 (快速)</option>
-              <option value="tts-1-hd">TTS-1-HD (高质量)</option>
+              <option value="tts-1">{t('settings.audio.ttsModelFast')}</option>
+              <option value="tts-1-hd">{t('settings.audio.ttsModelHd')}</option>
             </select>
           </Field>
         </Section>
 
         {/* Summary Settings */}
-        <Section title="会议总结">
-          <Field label="AI 模型">
+        <Section title={t('settings.sections.summary')}>
+          <Field label={t('settings.summary.model')}>
             <select
               value={settings.providers.summary}
               onChange={(e) =>
@@ -245,9 +320,54 @@ export function SettingsView() {
           </Field>
         </Section>
 
+        {/* Recording Settings */}
+        <Section title={t('settings.sections.recording')}>
+          <Field label={t('settings.recording.enable')}>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={settings.meeting.enableRecording}
+                onChange={(e) =>
+                  updateSettings({
+                    meeting: { ...settings.meeting, enableRecording: e.target.checked }
+                  })
+                }
+                className="rounded border-border"
+              />
+              <span className="text-sm text-muted-foreground">{t('settings.recording.enableDesc')}</span>
+            </label>
+          </Field>
+          <Field label={t('settings.recording.directory')}>
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={settings.meeting.recordingDirectory}
+                onChange={(e) =>
+                  updateSettings({
+                    meeting: { ...settings.meeting, recordingDirectory: e.target.value }
+                  })
+                }
+                className="input-field flex-1"
+                placeholder={t('settings.recording.directoryPlaceholder')}
+              />
+              <button
+                type="button"
+                onClick={handleBrowseRecordingDir}
+                className="px-3 py-2 text-sm border border-border rounded-md hover:bg-accent transition-colors flex items-center gap-1.5"
+              >
+                <FolderOpen className="w-4 h-4" />
+                {t('settings.recording.browse')}
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.recording.directoryDesc')}
+            </p>
+          </Field>
+        </Section>
+
         {/* Theme Settings */}
-        <Section title="外观">
-          <Field label="主题">
+        <Section title={t('settings.sections.appearance')}>
+          <Field label={t('settings.appearance.theme')}>
             <select
               value={settings.theme}
               onChange={(e) =>
@@ -255,10 +375,37 @@ export function SettingsView() {
               }
               className="input-field"
             >
-              <option value="system">跟随系统</option>
-              <option value="light">浅色</option>
-              <option value="dark">深色</option>
+              <option value="system">{t('settings.appearance.themeOptions.system')}</option>
+              <option value="light">{t('settings.appearance.themeOptions.light')}</option>
+              <option value="dark">{t('settings.appearance.themeOptions.dark')}</option>
             </select>
+          </Field>
+        </Section>
+
+        {/* Language Settings */}
+        <Section title={t('settings.sections.language')}>
+          <Field label={t('settings.language.label')}>
+            <select
+              value={settings.language || 'auto'}
+              onChange={(e) => handleLanguageChange(e.target.value)}
+              className="input-field"
+            >
+              {DISPLAY_LANGUAGE_OPTIONS.map((opt) => {
+                // For auto option, use translated label; others show native language name
+                let label = opt.label
+                if (opt.value === 'auto') {
+                  label = t('settings.language.options.auto')
+                }
+                return (
+                  <option key={opt.value} value={opt.value}>
+                    {label}
+                  </option>
+                )
+              })}
+            </select>
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.language.desc')}
+            </p>
           </Field>
         </Section>
       </div>

@@ -82,7 +82,7 @@ export function useAudioPlayback(sampleRateOrOpts: number | AudioPlaybackOptions
     try {
       const ctx = new AudioContext({ sampleRate })
       // Route audio to the virtual device
-      // setSinkId is available in Chromium 110+ / modern Electron
+      // setSinkId is available in Chromium 110+
       if ('setSinkId' in ctx) {
         await (ctx as AudioContext & { setSinkId: (id: string) => Promise<void> }).setSinkId(deviceId)
       }

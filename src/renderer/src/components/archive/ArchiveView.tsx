@@ -2,12 +2,14 @@ import { useEffect, useState, useRef, useCallback } from 'react'
 import { useArchiveStore } from '../../stores/archiveStore'
 import {
   Search, Trash2, FileText, Clock, Loader2, GripHorizontal,
-  CheckSquare, Square, Pencil, X, Users
+  CheckSquare, Square, Pencil, X, Users, Play, Pause, Volume2
 } from 'lucide-react'
 import { formatDateTime, formatDuration } from '../../lib/utils'
 import { cn } from '../../lib/utils'
 import type { MeetingRecord } from '../../types'
 import { api } from '../../lib/tauri-bridge'
+import { useTranslation } from '../../i18n'
+import { convertFileSrc } from '@tauri-apps/api/core'
 
 // Color palette for speaker badges (same as TranscriptPanel)
 const SPEAKER_COLORS = [
@@ -34,6 +36,8 @@ function formatSpeakerLabel(label: string, speakerMap?: Record<string, string>):
 }
 
 export function ArchiveView() {
+  const { t, locale } = useTranslation()
+
   const {
     meetings,
     selectedMeeting,
@@ -248,7 +252,7 @@ export function ArchiveView() {
       <div className="w-80 border-r border-border flex flex-col">
         <div className="px-4 py-4 border-b border-border">
           <div className="flex items-center justify-between mb-3">
-            <h1 className="text-lg font-semibold">会议记录</h1>
+            <h1 className="text-lg font-semibold">{t('archive.title')}</h1>
             <div className="flex items-center gap-1">
               {batchMode ? (
                 <>
@@ -256,14 +260,15 @@ export function ArchiveView() {
                     onClick={toggleSelectAll}
                     className="text-xs text-primary hover:underline px-1"
                   >
-                    {selectedIds.size === filteredMeetings.length ? '取消全选' : '全选'}
+                    {selectedIds.size === filteredMeetings.length && t('common.actions.deselectAll')}
+                    {selectedIds.size !== filteredMeetings.length && t('common.actions.selectAll')}
                   </button>
                   <button
                     onClick={handleBatchDelete}
                     disabled={selectedIds.size === 0}
                     className="text-xs text-destructive hover:underline px-1 disabled:opacity-40"
                   >
-                    删除 ({selectedIds.size})
+                    {t('common.actions.delete')} ({selectedIds.size})
                   </button>
                   <button
                     onClick={exitBatchMode}
@@ -278,7 +283,7 @@ export function ArchiveView() {
                     onClick={() => setBatchMode(true)}
                     className="text-xs text-muted-foreground hover:text-foreground"
                   >
-                    批量管理
+                    {t('archive.batchManage')}
                   </button>
                 )
               )}
@@ -291,7 +296,7 @@ export function ArchiveView() {
             />
             <input
               type="text"
-              placeholder="搜索会议..."
+              placeholder={t('archive.search')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-3 py-2 text-sm rounded-lg border border-border bg-background"
@@ -306,7 +311,7 @@ export function ArchiveView() {
             </div>
           ) : filteredMeetings.length === 0 ? (
             <div className="text-center py-8 text-sm text-muted-foreground">
-              暂无会议记录
+              {t('archive.noMeetings')}
             </div>
           ) : (
             filteredMeetings.map((meeting) => (
@@ -357,11 +362,11 @@ export function ArchiveView() {
                     )}
                     <div className="flex items-center gap-2 mt-1 text-xs text-muted-foreground">
                       <Clock size={12} />
-                      <span>{formatDateTime(meeting.startTime)}</span>
+                      <span>{formatDateTime(meeting.startTime, locale)}</span>
                     </div>
                     <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground">
                       <FileText size={12} />
-                      <span>{meeting.entries.length} 条记录</span>
+                      <span>{meeting.entries.length} {t('archive.meetingDetail.entries')}</span>
                       {meeting.endTime && (
                         <span>· {formatDuration(calculateDuration(meeting))}</span>
                       )}
@@ -376,7 +381,7 @@ export function ArchiveView() {
                           startRename(meeting)
                         }}
                         className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-                        title="重命名"
+                        title={t('archive.rename')}
                       >
                         <Pencil size={13} />
                       </button>
@@ -386,7 +391,7 @@ export function ArchiveView() {
                           deleteMeeting(meeting.id)
                         }}
                         className="p-1 rounded hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
-                        title="删除"
+                        title={t('common.actions.delete')}
                       >
                         <Trash2 size={13} />
                       </button>
@@ -407,10 +412,10 @@ export function ArchiveView() {
             <div className="px-6 py-4 border-b border-border">
               <h2 className="text-lg font-semibold">{selectedMeeting.title}</h2>
               <p className="text-sm text-muted-foreground mt-1">
-                {formatDateTime(selectedMeeting.startTime)} ·{' '}
+                {formatDateTime(selectedMeeting.startTime, locale)} ·{' '}
                 {selectedMeeting.sourceLanguage.toUpperCase()} →{' '}
                 {selectedMeeting.targetLanguage.toUpperCase()} ·{' '}
-                {selectedMeeting.entries.length} 条记录
+                {selectedMeeting.entries.length} {t('archive.meetingDetail.entries')}
               </p>
 
               {/* Speaker legend — click to rename */}
@@ -436,7 +441,7 @@ export function ArchiveView() {
                         <button
                           onClick={() => startSpeakerRename(label)}
                           className={`text-xs font-medium px-1.5 py-0.5 rounded cursor-pointer hover:ring-1 hover:ring-primary/50 transition-all ${getSpeakerColor(label)}`}
-                          title="点击重命名说话人"
+                          title={t('archive.meetingDetail.renameSpeaker')}
                         >
                           {formatSpeakerLabel(label, selectedMeeting.speakerMap)}
                         </button>
@@ -446,6 +451,13 @@ export function ArchiveView() {
                 </div>
               )}
             </div>
+
+            {/* Audio playback */}
+            {selectedMeeting.audioFilePath && (
+              <div className="px-6 py-3 border-b border-border">
+                <AudioPlayer filePath={selectedMeeting.audioFilePath} />
+              </div>
+            )}
 
             {/* Transcript */}
             <div className="flex-1 overflow-y-auto p-6 space-y-4">
@@ -483,7 +495,7 @@ export function ArchiveView() {
                     <GripHorizontal size={14} className="text-muted-foreground/50 group-hover:text-muted-foreground" />
                   </div>
                   <div className="px-6 py-2 flex items-center justify-between">
-                    <h3 className="text-sm font-semibold">AI 会议总结</h3>
+                    <h3 className="text-sm font-semibold">{t('archive.summary.title')}</h3>
                     <div className="flex gap-1 text-xs">
                       <button
                         onClick={() => setSummaryLang('zh')}
@@ -494,7 +506,7 @@ export function ArchiveView() {
                             : 'text-muted-foreground hover:bg-muted'
                         )}
                       >
-                        中文
+                        {t('archive.summary.chinese')}
                       </button>
                       <button
                         onClick={() => setSummaryLang('en')}
@@ -505,7 +517,7 @@ export function ArchiveView() {
                             : 'text-muted-foreground hover:bg-muted'
                         )}
                       >
-                        EN
+                        {t('archive.summary.english')}
                       </button>
                     </div>
                   </div>
@@ -516,7 +528,7 @@ export function ArchiveView() {
                     ).length > 0 && (
                       <div>
                         <p className="text-xs text-muted-foreground mb-1">
-                          {summaryLang === 'zh' ? '要点' : 'Key Points'}
+                          {t('archive.summary.keyPoints')}
                         </p>
                         <ul className="text-sm space-y-1">
                           {(summaryLang === 'zh'
@@ -537,7 +549,7 @@ export function ArchiveView() {
                     ).length > 0 && (
                       <div>
                         <p className="text-xs text-muted-foreground mb-1">
-                          {summaryLang === 'zh' ? '待办事项' : 'Action Items'}
+                          {t('archive.summary.actionItems')}
                         </p>
                         <ul className="text-sm space-y-1">
                           {(summaryLang === 'zh'
@@ -568,14 +580,13 @@ export function ArchiveView() {
                       'transition-colors'
                     )}
                   >
-                    {generatingSummary ? (
+                    {generatingSummary && (
                       <span className="flex items-center gap-2">
                         <Loader2 size={14} className="animate-spin" />
-                        正在生成总结...
+                        {t('archive.summary.generating')}
                       </span>
-                    ) : (
-                      '生成 AI 总结'
                     )}
+                    {!generatingSummary && t('archive.summary.generate')}
                   </button>
                 </div>
               )}
@@ -583,10 +594,91 @@ export function ArchiveView() {
           </>
         ) : (
           <div className="flex-1 flex items-center justify-center text-muted-foreground">
-            <p>{batchMode ? '批量管理模式 — 在左侧选择会议' : '选择一个会议查看详情'}</p>
+            {batchMode && <p>{t('archive.batchModeHint')}</p>}
+            {!batchMode && <p>{t('archive.meetingDetail.selectPrompt')}</p>}
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/// Compact audio player for meeting recordings.
+function AudioPlayer({ filePath }: { filePath: string }) {
+  const audioRef = useRef<HTMLAudioElement>(null)
+  const [playing, setPlaying] = useState(false)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const { t } = useTranslation()
+
+  const audioSrc = convertFileSrc(filePath)
+
+  // Reset state when filePath changes (different meeting selected)
+  useEffect(() => {
+    setPlaying(false)
+    setCurrentTime(0)
+    setDuration(0)
+  }, [filePath])
+
+  function togglePlay() {
+    const audio = audioRef.current
+    if (!audio) return
+    if (playing) {
+      audio.pause()
+    } else {
+      audio.play()
+    }
+  }
+
+  function handleSeek(e: React.ChangeEvent<HTMLInputElement>) {
+    const audio = audioRef.current
+    if (!audio) return
+    const time = Number(e.target.value)
+    audio.currentTime = time
+    setCurrentTime(time)
+  }
+
+  function formatTime(seconds: number): string {
+    const m = Math.floor(seconds / 60)
+    const s = Math.floor(seconds % 60)
+    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
+  }
+
+  return (
+    <div className="flex items-center gap-3 px-4 py-2.5 bg-muted/50 rounded-lg">
+      <audio
+        ref={audioRef}
+        src={audioSrc}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => setPlaying(false)}
+        onTimeUpdate={() => setCurrentTime(audioRef.current?.currentTime || 0)}
+        onLoadedMetadata={() => setDuration(audioRef.current?.duration || 0)}
+      />
+      <Volume2 size={16} className="text-muted-foreground shrink-0" />
+      <button
+        onClick={togglePlay}
+        className="p-1.5 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors shrink-0"
+        title={playing ? t('archive.audio.pause') : t('archive.audio.play')}
+      >
+        {playing && <Pause size={14} />}
+        {!playing && <Play size={14} className="ml-0.5" />}
+      </button>
+      <span className="text-xs text-muted-foreground tabular-nums w-12 text-right shrink-0">
+        {formatTime(currentTime)}
+      </span>
+      <input
+        type="range"
+        min={0}
+        max={duration || 0}
+        step={0.1}
+        value={currentTime}
+        onChange={handleSeek}
+        className="flex-1 h-1 accent-primary cursor-pointer"
+      />
+      <span className="text-xs text-muted-foreground tabular-nums w-12 shrink-0">
+        {formatTime(duration)}
+      </span>
     </div>
   )
 }

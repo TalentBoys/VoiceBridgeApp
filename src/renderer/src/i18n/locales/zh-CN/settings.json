@@ -1,0 +1,84 @@
+{
+  "title": "设置",
+  "subtitle": "配置应用参数",
+  "sections": {
+    "api": "API 配置",
+    "translation": "翻译设置",
+    "audio": "音频设置",
+    "tts": "语音合成",
+    "summary": "AI 摘要",
+    "recording": "录音设置",
+    "appearance": "外观",
+    "language": "语言"
+  },
+  "api": {
+    "baseUrl": "API 地址",
+    "baseUrlDesc": "SAP AI Core Proxy 服务地址",
+    "baseUrlPlaceholder": "http://localhost:3000",
+    "apiKey": "API 密钥",
+    "apiKeyDesc": "可选。远程 API 端点需要密钥，本地服务无需配置。",
+    "apiKeyPlaceholder": "输入 API 密钥",
+    "apiKeyShow": "显示密钥",
+    "apiKeyHide": "隐藏密钥"
+  },
+  "translation": {
+    "sourceLanguage": "源语言",
+    "targetLanguage": "目标语言",
+    "fallbackModel": "备用翻译模型",
+    "fallbackModelDesc": "当实时翻译超时时使用的 Chat API 模型"
+  },
+  "audio": {
+    "inputDevice": "输入设备",
+    "inputDeviceDesc": "选择音频输入设备",
+    "sampleRate": "采样率",
+    "sampleRateDesc": "音频采样率（Hz）",
+    "virtualDeviceTip": "虚拟设备",
+    "noDevice": "无可用设备",
+    "autoSelect": "自动选择",
+    "virtualDeviceDetected": "检测到虚拟音频设备：{{devices}}。选择虚拟设备可捕获系统/应用音频。",
+    "noVirtualDeviceHint": "未检测到虚拟音频设备。使用内置麦克风可正常工作。如需捕获系统音频，可安装 BlackHole 2ch。",
+    "usingVirtualDevice": "当前使用虚拟设备，将捕获系统/应用音频。",
+    "usingPhysicalMic": "当前使用物理麦克风录音。",
+    "ttsModelFast": "TTS-1 (快速)",
+    "ttsModelHd": "TTS-1-HD (高质量)"
+  },
+  "tts": {
+    "enable": "启用语音合成",
+    "enableDesc": "将翻译结果转换为语音",
+    "voice": "语音",
+    "voiceDesc": "选择 TTS 语音",
+    "model": "TTS 模型",
+    "modelDesc": "选择 TTS 模型"
+  },
+  "summary": {
+    "model": "摘要模型",
+    "modelDesc": "用于生成会议摘要的 AI 模型"
+  },
+  "recording": {
+    "directory": "录音保存目录",
+    "directoryDesc": "留空则默认保存在会议数据目录中。",
+    "directoryPlaceholder": "与会议数据相同目录",
+    "browse": "浏览",
+    "enable": "启用会议录音",
+    "enableDesc": "自动保存会议音频为 WAV 文件"
+  },
+  "appearance": {
+    "theme": "主题",
+    "themeDesc": "选择应用主题",
+    "themeOptions": {
+      "light": "浅色",
+      "dark": "深色",
+      "system": "跟随系统"
+    }
+  },
+  "language": {
+    "label": "显示语言",
+    "desc": "选择应用界面语言",
+    "options": {
+      "auto": "自动检测",
+      "zh-CN": "简体中文",
+      "en": "English",
+      "ja": "日本語"
+    }
+  }
+}

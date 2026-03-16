@@ -7,6 +7,24 @@ import { api } from '../lib/tauri-bridge'
 // Time to wait for Realtime translation before falling back to Chat API
 const TRANSLATION_FALLBACK_DELAY_MS = 3000
 
+// Common Whisper hallucination patterns triggered by non-speech sounds
+// (keyboard clicks, mouse clicks, background noise)
+const HALLUCINATION_PATTERNS = [
+  /^bye\.?$/i,
+  /^thank(s| you)\.?$/i,
+  /^okay\.?$/i,
+  /^yeah\.?$/i,
+  /^hmm\.?$/i,
+  /^uh\.?$/i,
+  /^oh\.?$/i,
+  /^(sub|字幕|翻译|翻譯).*?(amara|社群|志愿|志願)/i,
+  /^you$/i,
+]
+
+// Maximum allowed consecutive duplicates within a time window
+const DEDUP_WINDOW_MS = 5000
+const MAX_CONSECUTIVE_DUPES = 1
+
 // Hook to manage the complete meeting lifecycle
 export function useMeeting() {
   const {
@@ -22,7 +40,6 @@ export function useMeeting() {
     addEntry,
     appendTranslationDelta,
     finalizeTranslation,
-    updateEntrySpeakerLabel,
     setAudioLevel,
     setDuration,
     clearEntries
@@ -33,10 +50,14 @@ export function useMeeting() {
   const pauseTimeRef = useRef<number>(0)
   const accumulatedPauseRef = useRef<number>(0)
   const lastEntryIdRef = useRef<string>('')
-  // Track the most recent speaker label for backfilling
-  const lastSpeakerLabelRef = useRef<string>('')
   // Track fallback timers so they can be cancelled when Realtime translation arrives
   const fallbackTimersRef = useRef<Map<string, NodeJS.Timeout>>(new Map())
+  // Prevent reconnect when user intentionally stops the meeting
+  const intentionalDisconnectRef = useRef(false)
+  // Prevent concurrent reconnect attempts
+  const reconnectingRef = useRef(false)
+  // Track recent transcripts for deduplication
+  const recentTranscriptsRef = useRef<{ text: string; time: number }[]>([])
 
   const isRecording = !!currentMeeting
   const isPaused = currentMeeting?.status === 'paused'
@@ -119,30 +140,65 @@ export function useMeeting() {
     unsubs.push(
       api.realtime.onStateChanged(({ state }) => {
         setSessionState(state as typeof sessionState)
+
+        // Auto-reconnect when connection drops during active recording
+        if (state === 'disconnected' && !intentionalDisconnectRef.current && !reconnectingRef.current) {
+          const meeting = useMeetingStore.getState().currentMeeting
+          if (meeting && meeting.status === 'recording') {
+            reconnectingRef.current = true
+            console.log('[useMeeting] Connection dropped during recording, auto-reconnecting...')
+            api.realtime.connect({
+              sourceLanguage: sourceLangRef.current,
+              targetLanguage: targetLangRef.current,
+              enableTTS: settings.audio.enableTTS,
+              ttsVoice: settings.audio.ttsVoice
+            }).then(() => {
+              console.log('[useMeeting] Auto-reconnect succeeded')
+            }).catch((err) => {
+              console.error('[useMeeting] Auto-reconnect failed:', err)
+            }).finally(() => {
+              reconnectingRef.current = false
+            })
+          }
+        }
       })
     )
 
     unsubs.push(
-      api.realtime.onOriginalTranscript(({ text, speakerLabel }) => {
-        if (!text.trim()) return
+      api.realtime.onOriginalTranscript(({ text }) => {
+        const trimmed = text.trim()
+        if (!trimmed) return
+
+        // Filter out known Whisper hallucinations (keyboard clicks, noise)
+        if (HALLUCINATION_PATTERNS.some((p) => p.test(trimmed))) {
+          console.log('[useMeeting] Filtered hallucination:', trimmed)
+          return
+        }
+
+        // Deduplicate: skip if same text appeared recently
+        const now = Date.now()
+        const recent = recentTranscriptsRef.current.filter((r) => now - r.time < DEDUP_WINDOW_MS)
+        const dupeCount = recent.filter((r) => r.text === trimmed).length
+        recentTranscriptsRef.current = [...recent, { text: trimmed, time: now }]
+        if (dupeCount >= MAX_CONSECUTIVE_DUPES) {
+          console.log('[useMeeting] Filtered duplicate:', trimmed)
+          return
+        }
+
         const entryId = uuidv4()
         lastEntryIdRef.current = entryId
-        if (speakerLabel) {
-          lastSpeakerLabelRef.current = speakerLabel
-        }
         const entry = {
           id: entryId,
           timestamp: Date.now() - startTimeRef.current - accumulatedPauseRef.current,
-          originalText: text.trim(),
+          originalText: trimmed,
           translatedText: '',
-          sourceLanguage: sourceLangRef.current,
-          speakerLabel: speakerLabel || lastSpeakerLabelRef.current || undefined
+          sourceLanguage: sourceLangRef.current
         }
         addEntry(entry)
         api.meeting.addEntry(entry)
 
         // Schedule Chat API fallback in case Realtime doesn't translate this entry
-        scheduleFallback(entryId, text.trim())
+        scheduleFallback(entryId, trimmed)
       })
     )
 
@@ -153,16 +209,10 @@ export function useMeeting() {
     )
 
     unsubs.push(
-      api.realtime.onTranslationDone(({ text, speakerLabel }) => {
+      api.realtime.onTranslationDone(({ text }) => {
         const entryId = lastEntryIdRef.current
         // Realtime translation arrived — cancel the fallback timer
         cancelFallbackTimer(entryId)
-
-        // If translation has a speaker label, backfill the entry if it was missing
-        if (speakerLabel) {
-          lastSpeakerLabelRef.current = speakerLabel
-          updateEntrySpeakerLabel(entryId, speakerLabel)
-        }
 
         finalizeTranslation(text, entryId)
         api.meeting.updateLastEntry({ translatedText: text, entryId })
@@ -199,6 +249,7 @@ export function useMeeting() {
 
     clearEntries()
     accumulatedPauseRef.current = 0
+    intentionalDisconnectRef.current = false
 
     const meeting = await api.meeting.create({
       sourceLanguage: srcLang,
@@ -218,6 +269,9 @@ export function useMeeting() {
   }, [settings, clearEntries, setCurrentMeeting])
 
   const stopMeeting = useCallback(async () => {
+    // Mark as intentional so auto-reconnect doesn't fire
+    intentionalDisconnectRef.current = true
+
     // Clear all pending fallback timers
     fallbackTimersRef.current.forEach((timer) => clearTimeout(timer))
     fallbackTimersRef.current.clear()

@@ -1,0 +1,40 @@
+{
+  "sourceLanguage": "源语言",
+  "targetLanguage": "目标语言",
+  "swapLanguages": "交换语言",
+  "ttsToggle": "语音合成",
+  "mirrorOutput": "镜像输出设备",
+  "mirrorOutputDesc": "选择虚拟音频设备将翻译语音路由到会议软件",
+  "selectMirrorDevice": "选择镜像设备",
+  "noMirrorDevice": "无",
+  "noInputDevice": "未检测到音频输入设备",
+  "noInputDeviceDesc": "请在系统设置中检查音频设备配置",
+  "virtualDeviceHint": "当前使用虚拟设备，音频将通过系统原生捕获",
+  "subtitle": "实时语音翻译 · 边说边译",
+  "ttsOn": "朗读已开启",
+  "ttsOff": "朗读已关闭",
+  "speakerOnly": "仅扬声器",
+  "virtualDevices": "虚拟设备",
+  "allOutputs": "全部输出",
+  "micHint": "当前使用麦克风录音。如需捕获系统音频，可在「设置」中切换到",
+  "audioInput": "音频输入",
+  "systemAudio": "捕获系统音频",
+  "controls": {
+    "start": "开始会议",
+    "stop": "结束会议",
+    "pause": "暂停",
+    "resume": "继续"
+  },
+  "transcript": {
+    "title": "实时转录",
+    "waiting": "等待语音输入...",
+    "startPrompt": "开始会议以查看实时转录",
+    "original": "原文",
+    "translation": "翻译"
+  },
+  "stopDialog": {
+    "title": "结束会议",
+    "description": "确定要结束当前会议吗？会议记录将被保存。",
+    "confirm": "结束会议"
+  }
+}

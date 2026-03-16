@@ -1,0 +1,40 @@
+{
+  "sourceLanguage": "Source Language",
+  "targetLanguage": "Target Language",
+  "swapLanguages": "Swap Languages",
+  "ttsToggle": "Text to Speech",
+  "mirrorOutput": "Mirror Output Device",
+  "mirrorOutputDesc": "Select a virtual audio device to route translated speech to meeting software",
+  "selectMirrorDevice": "Select Mirror Device",
+  "noMirrorDevice": "None",
+  "noInputDevice": "No audio input device detected",
+  "noInputDeviceDesc": "Please check your audio device settings",
+  "virtualDeviceHint": "Using virtual device, audio will be captured natively",
+  "subtitle": "Real-time voice translation",
+  "ttsOn": "TTS On",
+  "ttsOff": "TTS Off",
+  "speakerOnly": "Speaker Only",
+  "virtualDevices": "Virtual Devices",
+  "allOutputs": "All Outputs",
+  "micHint": "Currently using microphone. To capture system audio, switch in Settings to",
+  "audioInput": "Audio Input",
+  "systemAudio": "System Audio",
+  "controls": {
+    "start": "Start Meeting",
+    "stop": "End Meeting",
+    "pause": "Pause",
+    "resume": "Resume"
+  },
+  "transcript": {
+    "title": "Live Transcript",
+    "waiting": "Waiting for speech input...",
+    "startPrompt": "Start a meeting to see live transcription",
+    "original": "Original",
+    "translation": "Translation"
+  },
+  "stopDialog": {
+    "title": "End Meeting",
+    "description": "Are you sure you want to end the current meeting? The meeting record will be saved.",
+    "confirm": "End Meeting"
+  }
+}

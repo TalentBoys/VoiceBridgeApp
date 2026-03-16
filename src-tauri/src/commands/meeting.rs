@@ -1,5 +1,6 @@
 use crate::state::meeting_store::{MeetingRecord, MeetingStoreState, TranscriptEntry};
 use crate::state::settings::SettingsState;
+use crate::services::audio_recorder::AudioRecorderState;
 use std::collections::HashMap;
 use tauri::State;
 
@@ -8,6 +9,7 @@ pub fn meeting_create(
     options: serde_json::Value,
     meeting_state: State<'_, MeetingStoreState>,
     settings_state: State<'_, SettingsState>,
+    audio_recorder: State<'_, AudioRecorderState>,
 ) -> Result<MeetingRecord, String> {
     let source_language = options.get("sourceLanguage").and_then(|v| v.as_str()).unwrap_or("en").to_string();
     let target_language = options.get("targetLanguage").and_then(|v| v.as_str()).unwrap_or("zh").to_string();
@@ -18,6 +20,12 @@ pub fn meeting_create(
     if !settings.meeting.data_directory.is_empty() {
         meeting_state.set_data_dir(&settings.meeting.data_directory);
     }
+    let enable_recording = settings.meeting.enable_recording;
+    let recording_dir = if settings.meeting.recording_directory.is_empty() {
+        settings.meeting.data_directory.clone()
+    } else {
+        settings.meeting.recording_directory.clone()
+    };
     drop(settings);
 
     let now = chrono::Utc::now();
@@ -33,19 +41,36 @@ pub fn meeting_create(
         entries: Vec::new(),
         summary: None,
         speaker_map: None,
+        audio_file_path: None,
     };
 
     meeting_state.save(&meeting)?;
     meeting_state.set_active(Some(&meeting.id));
+
+    // Start audio recording if enabled, using meeting title as filename
+    if enable_recording && !recording_dir.is_empty() {
+        audio_recorder.start_recording(&meeting.title, &recording_dir);
+    }
+
     log::info!("Meeting created: {}", meeting.id);
     Ok(meeting)
 }
 
 #[tauri::command]
-pub fn meeting_stop(id: String, state: State<'_, MeetingStoreState>) -> Result<Option<MeetingRecord>, String> {
+pub fn meeting_stop(
+    id: String,
+    state: State<'_, MeetingStoreState>,
+    audio_recorder: State<'_, AudioRecorderState>,
+) -> Result<Option<MeetingRecord>, String> {
+    // Stop recording first
+    let audio_path = audio_recorder.stop_recording();
+
     if let Some(mut meeting) = state.load(&id)? {
         meeting.status = "completed".to_string();
         meeting.end_time = Some(chrono::Utc::now().to_rfc3339());
+        if let Some(path) = audio_path {
+            meeting.audio_file_path = Some(path.to_string_lossy().to_string());
+        }
         state.save(&meeting)?;
         state.set_active(None);
         log::info!("Meeting stopped: {}", id);
@@ -56,7 +81,12 @@ pub fn meeting_stop(id: String, state: State<'_, MeetingStoreState>) -> Result<O
 }
 
 #[tauri::command]
-pub fn meeting_pause(id: String, state: State<'_, MeetingStoreState>) -> Result<Option<MeetingRecord>, String> {
+pub fn meeting_pause(
+    id: String,
+    state: State<'_, MeetingStoreState>,
+    audio_recorder: State<'_, AudioRecorderState>,
+) -> Result<Option<MeetingRecord>, String> {
+    audio_recorder.set_paused(true);
     if let Some(mut meeting) = state.load(&id)? {
         meeting.status = "paused".to_string();
         state.save(&meeting)?;
@@ -67,7 +97,12 @@ pub fn meeting_pause(id: String, state: State<'_, MeetingStoreState>) -> Result<
 }
 
 #[tauri::command]
-pub fn meeting_resume(id: String, state: State<'_, MeetingStoreState>) -> Result<Option<MeetingRecord>, String> {
+pub fn meeting_resume(
+    id: String,
+    state: State<'_, MeetingStoreState>,
+    audio_recorder: State<'_, AudioRecorderState>,
+) -> Result<Option<MeetingRecord>, String> {
+    audio_recorder.set_paused(false);
     if let Some(mut meeting) = state.load(&id)? {
         meeting.status = "recording".to_string();
         state.save(&meeting)?;
@@ -89,6 +124,14 @@ pub fn meeting_load(id: String, state: State<'_, MeetingStoreState>) -> Result<O
 
 #[tauri::command]
 pub fn meeting_delete(id: String, state: State<'_, MeetingStoreState>) -> Result<bool, String> {
+    // Clean up WAV file if present
+    if let Ok(Some(meeting)) = state.load(&id) {
+        if let Some(ref audio_path) = meeting.audio_file_path {
+            if let Err(e) = std::fs::remove_file(audio_path) {
+                log::warn!("Failed to remove WAV file {:?}: {}", audio_path, e);
+            }
+        }
+    }
     state.delete(&id)
 }
 
@@ -107,6 +150,14 @@ pub fn meeting_rename(id: String, title: String, state: State<'_, MeetingStoreSt
 pub fn meeting_delete_batch(ids: Vec<String>, state: State<'_, MeetingStoreState>) -> Result<usize, String> {
     let mut count = 0;
     for id in &ids {
+        // Clean up WAV file if present
+        if let Ok(Some(meeting)) = state.load(id) {
+            if let Some(ref audio_path) = meeting.audio_file_path {
+                if let Err(e) = std::fs::remove_file(audio_path) {
+                    log::warn!("Failed to remove WAV file {:?}: {}", audio_path, e);
+                }
+            }
+        }
         if state.delete(id)? {
             count += 1;
         }

@@ -23,7 +23,6 @@ interface MeetingState {
   addEntry: (entry: TranscriptEntry) => void
   appendTranslationDelta: (text: string, entryId: string) => void
   finalizeTranslation: (text: string, entryId: string) => void
-  updateEntrySpeakerLabel: (entryId: string, speakerLabel: string) => void
   setAudioLevel: (level: number) => void
   setDuration: (ms: number) => void
   clearEntries: () => void
@@ -90,17 +89,6 @@ export const useMeetingStore = create<MeetingState>((set, get) => ({
     }
     set({ entries, currentTranslation: '', translatingEntryId: '' })
   },
-
-  updateEntrySpeakerLabel: (entryId, speakerLabel) =>
-    set((state) => {
-      const entries = state.entries.map((e) => {
-        if (e.id === entryId && !e.speakerLabel) {
-          return { ...e, speakerLabel }
-        }
-        return e
-      })
-      return { entries }
-    }),
 
   setAudioLevel: (level) => set({ audioLevel: level }),
 

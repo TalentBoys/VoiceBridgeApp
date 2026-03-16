@@ -12,6 +12,8 @@ export interface MeetingRecord {
   summary: MeetingSummary | null
   // Speaker label -> display name mapping (e.g. "S1" -> "John")
   speakerMap?: Record<string, string>
+  // Path to recorded WAV audio file
+  audioFilePath?: string
 }
 
 export interface TranscriptEntry {
@@ -35,9 +37,10 @@ export interface MeetingSummary {
   fullSummaryZh: string
 }
 
-// Application settings persisted via electron-store
+// Application settings
 export interface AppSettings {
   theme: 'light' | 'dark' | 'system'
+  language: string
   audio: {
     inputDeviceId: string
     sampleRate: number
@@ -55,10 +58,13 @@ export interface AppSettings {
   }
   api: {
     baseUrl: string
+    apiKey: string
   }
   meeting: {
     autoSave: boolean
     dataDirectory: string
+    recordingDirectory: string
+    enableRecording: boolean
   }
 }
 

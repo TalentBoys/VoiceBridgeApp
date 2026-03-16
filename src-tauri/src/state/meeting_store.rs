@@ -20,6 +20,9 @@ pub struct MeetingRecord {
     /// Speaker label -> display name mapping (e.g. "S1" -> "John")
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speaker_map: Option<HashMap<String, String>>,
+    /// Path to the recorded WAV audio file, if recording was enabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_file_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

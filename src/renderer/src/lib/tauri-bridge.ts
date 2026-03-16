@@ -1,9 +1,5 @@
 /**
- * Tauri Bridge — provides the same interface as window.api (Electron preload)
- * but uses Tauri's invoke() and listen() under the hood.
- *
- * Runtime detection: if window.__TAURI__ exists, use Tauri APIs.
- * Otherwise fall through to window.api (Electron preload).
+ * Tauri Bridge — provides a typed API surface using Tauri's invoke() and listen().
  */
 
 // Tauri v2 APIs — dynamically imported only when running in Tauri
@@ -12,7 +8,7 @@ let tauriListen: ((event: string, handler: (event: { payload: unknown }) => void
 
 // Detect Tauri environment
 export const isTauri = (): boolean => {
-  return !!(window as Record<string, unknown>).__TAURI_INTERNALS__
+  return !!(window as unknown as Record<string, unknown>).__TAURI_INTERNALS__
 }
 
 // Initialize Tauri APIs lazily
@@ -22,7 +18,7 @@ async function ensureTauriAPIs(): Promise<void> {
 
   const core = await import('@tauri-apps/api/core')
   const event = await import('@tauri-apps/api/event')
-  tauriInvoke = core.invoke as typeof tauriInvoke
+  tauriInvoke = core.invoke as unknown as typeof tauriInvoke
   tauriListen = event.listen as typeof tauriListen
 }
 
@@ -66,9 +62,9 @@ function safeListener<T>(event: string, callback: (payload: T) => void): () => v
   }
 }
 
-// ===== Tauri API implementation =====
+// ===== Tauri API =====
 
-const tauriApi = {
+export const api = {
   settings: {
     getAll: () => invoke('settings_get_all'),
     get: (key: string) => invoke('settings_get', { key }),
@@ -98,7 +94,7 @@ const tauriApi = {
 
     sendAudioChunk: (base64Audio: string) => {
       // Fire-and-forget — no await needed
-      invoke('realtime_send_audio_chunk', { base64Audio: base64Audio }).catch((e) =>
+      invoke('realtime_send_audio_chunk', { base64Audio: base64Audio }).catch((e: unknown) =>
         console.error('[bridge] sendAudioChunk error:', e)
       )
     },
@@ -128,7 +124,7 @@ const tauriApi = {
       return safeListener('realtime:state-changed', callback)
     },
 
-    onOriginalTranscript: (callback: (data: { text: string; itemId: string; speakerLabel?: string }) => void) => {
+    onOriginalTranscript: (callback: (data: { text: string; itemId: string }) => void) => {
       return safeListener('realtime:original-transcript', callback)
     },
 
@@ -136,7 +132,7 @@ const tauriApi = {
       return safeListener('realtime:translation-delta', callback)
     },
 
-    onTranslationDone: (callback: (data: { text: string; responseId: string; speakerLabel?: string }) => void) => {
+    onTranslationDone: (callback: (data: { text: string; responseId: string }) => void) => {
       return safeListener('realtime:translation-done', callback)
     },
 
@@ -177,12 +173,12 @@ const tauriApi = {
       invoke('meeting_update_speaker_map', { id, speakerMap }),
 
     addEntry: (entry: unknown) => {
-      invoke('meeting_add_entry', { entry }).catch((e) =>
+      invoke('meeting_add_entry', { entry }).catch((e: unknown) =>
         console.error('[bridge] addEntry error:', e)
       )
     },
     updateLastEntry: (update: unknown) => {
-      invoke('meeting_update_last_entry', { update }).catch((e) =>
+      invoke('meeting_update_last_entry', { update }).catch((e: unknown) =>
         console.error('[bridge] updateLastEntry error:', e)
       )
     },
@@ -223,24 +219,3 @@ const tauriApi = {
     historyClear: () => invoke('learning_history_clear'),
   },
 }
-
-/**
- * Get the API bridge — returns Tauri API if running in Tauri, otherwise Electron's window.api.
- * This function should be called once and the result used throughout the app.
- */
-export function getApi(): typeof window.api {
-  if (isTauri()) {
-    return tauriApi as unknown as typeof window.api
-  }
-  return window.api
-}
-
-// Convenience: export a proxy that auto-selects at call time
-export const api = new Proxy({} as typeof window.api, {
-  get(_target, prop: string) {
-    if (isTauri()) {
-      return (tauriApi as Record<string, unknown>)[prop]
-    }
-    return (window.api as Record<string, unknown>)[prop]
-  },
-})

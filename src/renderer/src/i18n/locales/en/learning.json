@@ -1,0 +1,53 @@
+{
+  "title": "Learning Mode",
+  "subtitle": "Real-time voice translation",
+  "original": "Original",
+  "translation": "Translation",
+  "startListening": "Start",
+  "stopListening": "Stop",
+  "clearText": "Clear",
+  "sourceLanguage": "Source Language",
+  "targetLanguage": "Target Language",
+  "swapLanguages": "Swap Languages",
+  "ttsToggle": "Text to Speech",
+  "ttsOn": "TTS Off",
+  "ttsOff": "TTS On",
+  "mirrorOutput": "Mirror Output Device",
+  "mirrorOutputDesc": "Route speech to Teams/Zoom",
+  "selectMirrorDevice": "Select Mirror Device",
+  "noMirrorDevice": "None",
+  "speakerOnly": "Speaker Only",
+  "virtualDevices": "Virtual Devices",
+  "allOutputs": "All Outputs",
+  "noContent": "(none)",
+  "startSpeaking": "Start speaking",
+  "autoTranslateHint": "Translation appears after each sentence",
+  "readAll": "Read All",
+  "waitingRecognition": "Waiting for recognition...",
+  "waitingTranslation": "Waiting for translation...",
+  "clickToStop": "Click to stop and save",
+  "clickToStart": "Click to start translation",
+  "history": {
+    "title": "History",
+    "empty": "No history yet",
+    "clear": "Clear History",
+    "clearConfirm": "Are you sure you want to clear all history?",
+    "copyOriginal": "Copy Original",
+    "copyTranslation": "Copy Translation",
+    "playTTS": "Read Translation",
+    "delete": "Delete"
+  },
+  "status": {
+    "listening": "Listening...",
+    "translating": "Translating...",
+    "idle": "Ready"
+  },
+  "error": {
+    "realtimeFailed": "Real-time translation error, please retry",
+    "connectionFailed": "Connection failed, check if API is available"
+  },
+  "emptyState": {
+    "title": "Press mic to start",
+    "description": "Speak into the mic and original + translation appear together"
+  }
+}

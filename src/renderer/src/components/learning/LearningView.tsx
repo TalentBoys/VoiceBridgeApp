@@ -9,6 +9,7 @@ import { StatusBadge } from '../shared/StatusBadge'
 import { SUPPORTED_LANGUAGES } from '../../lib/constants'
 import { cn } from '../../lib/utils'
 import { api } from '../../lib/tauri-bridge'
+import { useTranslation } from '../../i18n'
 
 interface HistoryEntry {
   id: string
@@ -19,13 +20,15 @@ interface HistoryEntry {
   translatedText: string
 }
 
-function getLangLabel(code: string): string {
+function getLangLabel(code: string, t?: (key: string) => string): string {
+  if (code === 'auto' && t) return t('common.autoDetect')
   const lang = SUPPORTED_LANGUAGES.find((l) => l.code === code)
   if (lang) return lang.label
   return code
 }
 
 export function LearningView() {
+  const { t } = useTranslation()
   const { settings } = useSettingsStore()
   const [isActive, setIsActive] = useState(false)
   const [sessionState, setSessionState] = useState<string>('disconnected')
@@ -179,7 +182,7 @@ export function LearningView() {
     unsubs.push(
       api.realtime.onError((err) => {
         console.error('Realtime error:', err)
-        setError('实时翻译出错，请重试')
+        setError(t('learning.error.realtimeFailed'))
       })
     )
 
@@ -222,9 +225,9 @@ export function LearningView() {
     } catch (err) {
       console.error('Failed to start:', err)
       setIsActive(false)
-      setError('连接失败，请检查 API 是否可用')
+      setError(t('learning.error.connectionFailed'))
     }
-  }, [sourceLang, targetLang, enableTTS, settings.audio.ttsVoice])
+  }, [sourceLang, targetLang, enableTTS, settings.audio.ttsVoice, t])
 
   const stop = useCallback(async () => {
     // Clear pending fallback timers
@@ -285,7 +288,7 @@ export function LearningView() {
     try {
       await navigator.clipboard.writeText(text)
     } catch {
-      // Fallback for Electron security restrictions
+      // Fallback for clipboard API restrictions
       const textarea = document.createElement('textarea')
       textarea.value = text
       textarea.style.position = 'fixed'
@@ -317,28 +320,28 @@ export function LearningView() {
       <div className="h-full flex flex-col">
         <div className="px-6 py-4 border-b border-border">
           <div className="flex items-center justify-between">
-            <h1 className="text-lg font-semibold">学习历史</h1>
+            <h1 className="text-lg font-semibold">{t('learning.history.title')}</h1>
             <div className="flex items-center gap-3">
               {history.length > 0 && (
                 <button
                   onClick={clearAllHistory}
                   className="text-sm text-destructive hover:underline"
                 >
-                  清空全部
+                  {t('learning.history.clear')}
                 </button>
               )}
               <button
                 onClick={() => setShowHistory(false)}
                 className="text-sm text-primary hover:underline"
               >
-                返回
+                {t('common.actions.back')}
               </button>
             </div>
           </div>
         </div>
         <div className="flex-1 overflow-y-auto px-6 py-4">
           {history.length === 0 && (
-            <p className="text-center text-muted-foreground mt-10">暂无历史记录</p>
+            <p className="text-center text-muted-foreground mt-10">{t('learning.history.empty')}</p>
           )}
           <div className="space-y-4">
             {history.map((entry) => (
@@ -347,13 +350,13 @@ export function LearningView() {
                   <span className="text-xs text-muted-foreground">{entry.date}</span>
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-muted-foreground">
-                      {getLangLabel(entry.sourceLang)} → {getLangLabel(entry.targetLang)}
+                      {getLangLabel(entry.sourceLang, t)} → {getLangLabel(entry.targetLang, t)}
                     </span>
                     <button
                       onClick={() => deleteHistory(entry.id)}
                       className="text-xs text-destructive hover:underline"
                     >
-                      删除
+                      {t('common.actions.delete')}
                     </button>
                   </div>
                 </div>
@@ -361,13 +364,13 @@ export function LearningView() {
                   <div className="p-3 rounded bg-muted/50">
                     <div className="flex items-center justify-between mb-1">
                       <p className="text-xs text-muted-foreground">
-                        {getLangLabel(entry.sourceLang)}
+                        {getLangLabel(entry.sourceLang, t)}
                       </p>
                       {entry.originalText && (
                         <button
                           onClick={() => handleCopy(entry.originalText, `hist-orig-${entry.id}`)}
                           className="p-1 rounded-full hover:bg-muted transition-colors"
-                          title="复制"
+                          title={t('common.actions.copy')}
                         >
                           {copiedId === `hist-orig-${entry.id}` ? (
                             <Check size={12} className="text-green-500" />
@@ -378,20 +381,20 @@ export function LearningView() {
                       )}
                     </div>
                     <p className="text-sm leading-relaxed whitespace-pre-wrap">
-                      {entry.originalText || '(无)'}
+                      {entry.originalText || t('learning.noContent')}
                     </p>
                   </div>
                   <div className="p-3 rounded bg-primary/5">
                     <div className="flex items-center justify-between mb-1">
                       <p className="text-xs text-muted-foreground">
-                        {getLangLabel(entry.targetLang)}
+                        {getLangLabel(entry.targetLang, t)}
                       </p>
                       <div className="flex items-center gap-1">
                         {entry.translatedText && (
                           <button
                             onClick={() => handleCopy(entry.translatedText, `hist-trans-${entry.id}`)}
                             className="p-1 rounded-full hover:bg-muted transition-colors"
-                            title="复制"
+                            title={t('common.actions.copy')}
                           >
                             {copiedId === `hist-trans-${entry.id}` ? (
                               <Check size={12} className="text-green-500" />
@@ -404,7 +407,7 @@ export function LearningView() {
                           <button
                             onClick={() => handlePlayTTS(entry.translatedText)}
                             className="p-1 rounded-full hover:bg-muted transition-colors"
-                            title="朗读"
+                            title={t('learning.history.playTTS')}
                           >
                             <Volume2 size={12} className="text-primary" />
                           </button>
@@ -412,7 +415,7 @@ export function LearningView() {
                       </div>
                     </div>
                     <p className="text-sm leading-relaxed text-primary whitespace-pre-wrap">
-                      {entry.translatedText || '(无)'}
+                      {entry.translatedText || t('learning.noContent')}
                     </p>
                   </div>
                 </div>
@@ -424,6 +427,12 @@ export function LearningView() {
     )
   }
 
+  // Compute TTS button title without ternary
+  let ttsTitle = t('learning.ttsOff')
+  if (enableTTS) {
+    ttsTitle = t('learning.ttsOn')
+  }
+
   // ── Main view ──
   return (
     <div className="h-full flex flex-col">
@@ -431,8 +440,8 @@ export function LearningView() {
       <div className="px-6 py-4 border-b border-border">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-lg font-semibold">语言学习</h1>
-            <p className="text-sm text-muted-foreground mt-1">实时语音翻译 · 边说边译</p>
+            <h1 className="text-lg font-semibold">{t('learning.title')}</h1>
+            <p className="text-sm text-muted-foreground mt-1">{t('learning.subtitle')}</p>
           </div>
           <div className="flex items-center gap-3">
             {!isActive && history.length > 0 && (
@@ -440,7 +449,7 @@ export function LearningView() {
                 onClick={() => setShowHistory(true)}
                 className="text-sm text-primary hover:underline"
               >
-                历史记录 ({history.length})
+                {t('learning.history.title')} ({history.length})
               </button>
             )}
             {isActive && (
@@ -502,7 +511,7 @@ export function LearningView() {
               ? 'bg-primary/10 text-primary hover:bg-primary/20'
               : 'text-muted-foreground hover:bg-muted'
           )}
-          title={enableTTS ? '关闭朗读' : '开启朗读'}
+          title={ttsTitle}
         >
           {enableTTS ? <Volume2 size={18} /> : <VolumeX size={18} />}
         </button>
@@ -520,11 +529,11 @@ export function LearningView() {
                 setMirrorDevice(e.target.value)
               }}
               className="px-2 py-1.5 rounded-lg border border-border bg-background text-xs"
-              title="语音输出到 Teams/Zoom 等应用"
+              title={t('learning.mirrorOutputDesc')}
             >
-              <option value="">仅扬声器</option>
+              <option value="">{t('learning.speakerOnly')}</option>
               {virtualOutputDevices.length > 0 && (
-                <optgroup label="虚拟设备">
+                <optgroup label={t('learning.virtualDevices')}>
                   {virtualOutputDevices.map((d) => (
                     <option key={d.deviceId} value={d.deviceId}>
                       {d.label}
@@ -532,7 +541,7 @@ export function LearningView() {
                   ))}
                 </optgroup>
               )}
-              <optgroup label="全部输出">
+              <optgroup label={t('learning.allOutputs')}>
                 {outputDevices.filter((d) => !d.isVirtualDevice).map((d) => (
                   <option key={d.deviceId} value={d.deviceId}>
                     {d.label}
@@ -557,23 +566,23 @@ export function LearningView() {
         {!hasContent && !isActive && (
           <div className="h-full flex items-center justify-center text-muted-foreground">
             <div className="text-center">
-              <p className="text-lg">按下麦克风开始</p>
-              <p className="text-sm mt-2">对着麦克风说话，原文和翻译会同时显示</p>
+              <p className="text-lg">{t('learning.emptyState.title')}</p>
+              <p className="text-sm mt-2">{t('learning.emptyState.description')}</p>
             </div>
           </div>
         )}
 
         {!hasContent && isActive && sessionState !== 'connected' && (
           <div className="h-full flex items-center justify-center text-muted-foreground">
-            <p className="text-sm">正在连接...</p>
+            <p className="text-sm">{t('common.status.connecting')}</p>
           </div>
         )}
 
         {!hasContent && isActive && sessionState === 'connected' && (
           <div className="h-full flex items-center justify-center text-muted-foreground">
             <div className="text-center">
-              <p className="text-lg">开始说话吧</p>
-              <p className="text-sm mt-2">说完一句后会自动翻译</p>
+              <p className="text-lg">{t('learning.startSpeaking')}</p>
+              <p className="text-sm mt-2">{t('learning.autoTranslateHint')}</p>
             </div>
           </div>
         )}
@@ -586,13 +595,13 @@ export function LearningView() {
               <div className="px-4 py-2 border-b border-border bg-muted/30">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-medium text-muted-foreground">
-                    {getLangLabel(sourceLang)} · 原文
+                    {getLangLabel(sourceLang, t)} · {t('learning.original')}
                   </p>
                   {originalText && !isActive && (
                     <button
                       onClick={() => handleCopy(originalText, 'main-original')}
                       className="p-1 rounded-full hover:bg-muted transition-colors"
-                      title="复制原文"
+                      title={t('learning.history.copyOriginal')}
                     >
                       {copiedId === 'main-original' ? (
                         <Check size={12} className="text-green-500" />
@@ -606,7 +615,7 @@ export function LearningView() {
               <div ref={originalScrollRef} className="flex-1 overflow-y-auto p-4">
                 <p className="text-sm leading-relaxed whitespace-pre-wrap text-foreground/80">
                   {originalText || (
-                    <span className="text-muted-foreground italic">等待识别...</span>
+                    <span className="text-muted-foreground italic">{t('learning.waitingRecognition')}</span>
                   )}
                 </p>
               </div>
@@ -617,14 +626,14 @@ export function LearningView() {
               <div className="px-4 py-2 border-b border-border bg-primary/5">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-medium text-muted-foreground">
-                    {getLangLabel(targetLang)} · 翻译
+                    {getLangLabel(targetLang, t)} · {t('learning.translation')}
                   </p>
                   {translatedText && !isActive && (
                     <div className="flex items-center gap-1">
                       <button
                         onClick={() => handleCopy(translatedText, 'main-translated')}
                         className="p-1 rounded-full hover:bg-muted transition-colors"
-                        title="复制翻译"
+                        title={t('learning.history.copyTranslation')}
                       >
                         {copiedId === 'main-translated' ? (
                           <Check size={12} className="text-green-500" />
@@ -635,7 +644,7 @@ export function LearningView() {
                       <button
                         onClick={() => handlePlayTTS(translatedText)}
                         className="p-1 rounded-full hover:bg-muted transition-colors"
-                        title="朗读全部"
+                        title={t('learning.readAll')}
                       >
                         <Volume2 size={12} className="text-primary" />
                       </button>
@@ -654,7 +663,7 @@ export function LearningView() {
                     </span>
                   )}
                   {!translatedText && !streamingTranslation && (
-                    <span className="text-muted-foreground italic">等待翻译...</span>
+                    <span className="text-muted-foreground italic">{t('learning.waitingTranslation')}</span>
                   )}
                 </p>
               </div>
@@ -677,7 +686,8 @@ export function LearningView() {
           {isActive ? <MicOff size={28} /> : <Mic size={28} />}
         </button>
         <span className="text-xs text-muted-foreground">
-          {isActive ? '点击结束并保存' : '点击开始实时翻译'}
+          {isActive && t('learning.clickToStop')}
+          {!isActive && t('learning.clickToStart')}
         </span>
       </div>
     </div>

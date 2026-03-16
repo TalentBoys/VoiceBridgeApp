@@ -200,7 +200,11 @@ export function useAudioCapture({
           }
           // Skip sending when muted (TTS playing — prevents echo loop)
           if (!mutedRef.current) {
-            api.realtime.sendAudioChunk(base64)
+            // Silence gate: skip sending audio below threshold
+            // to prevent Whisper hallucinations on silence
+            if (level > 0.005) {
+              api.realtime.sendAudioChunk(base64)
+            }
           }
           // Update audio level (once per merged chunk)
           onAudioLevel(level)

@@ -9,13 +9,13 @@ pub async fn learning_transcribe(
     language: Option<String>,
     settings_state: State<'_, SettingsState>,
 ) -> Result<String, String> {
-    let base_url = {
+    let (base_url, api_key) = {
         let s = settings_state.inner.lock().map_err(|e| e.to_string())?;
-        s.api.base_url.clone()
+        (s.api.base_url.clone(), s.api.api_key.clone())
     };
 
     let lang = language.unwrap_or_else(|| "en".to_string());
-    api_client::transcribe_audio(&base_url, &audio_base64, &lang).await
+    api_client::transcribe_audio(&base_url, &api_key, &audio_base64, &lang).await
 }
 
 #[tauri::command]
@@ -26,9 +26,9 @@ pub async fn learning_translate(
     context: Option<Vec<Vec<String>>>,
     settings_state: State<'_, SettingsState>,
 ) -> Result<String, String> {
-    let (base_url, model) = {
+    let (base_url, model, api_key) = {
         let s = settings_state.inner.lock().map_err(|e| e.to_string())?;
-        (s.api.base_url.clone(), s.providers.translation.clone())
+        (s.api.base_url.clone(), s.providers.translation.clone(), s.api.api_key.clone())
     };
 
     // Convert [[original, translated], ...] to Vec<(String, String)>
@@ -44,7 +44,7 @@ pub async fn learning_translate(
         })
         .collect();
 
-    api_client::translate_text(&base_url, &text, &source_language, &target_language, &model, &ctx).await
+    api_client::translate_text(&base_url, &api_key, &text, &source_language, &target_language, &model, &ctx).await
 }
 
 #[tauri::command]

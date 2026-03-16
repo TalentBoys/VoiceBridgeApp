@@ -1,0 +1,53 @@
+{
+  "title": "学習モード",
+  "subtitle": "リアルタイム音声翻訳",
+  "original": "原文",
+  "translation": "翻訳",
+  "startListening": "開始",
+  "stopListening": "停止",
+  "clearText": "クリア",
+  "sourceLanguage": "元言語",
+  "targetLanguage": "対象言語",
+  "swapLanguages": "言語を入れ替え",
+  "ttsToggle": "音声合成",
+  "ttsOn": "読み上げOFF",
+  "ttsOff": "読み上げON",
+  "mirrorOutput": "ミラー出力デバイス",
+  "mirrorOutputDesc": "Teams/Zoomに音声をルーティング",
+  "selectMirrorDevice": "ミラーデバイスを選択",
+  "noMirrorDevice": "なし",
+  "speakerOnly": "スピーカーのみ",
+  "virtualDevices": "仮想デバイス",
+  "allOutputs": "すべての出力",
+  "noContent": "(なし)",
+  "startSpeaking": "話し始めてください",
+  "autoTranslateHint": "一文ずつ自動翻訳されます",
+  "readAll": "すべて読み上げ",
+  "waitingRecognition": "認識を待機中...",
+  "waitingTranslation": "翻訳を待機中...",
+  "clickToStop": "クリックして停止・保存",
+  "clickToStart": "クリックして翻訳開始",
+  "history": {
+    "title": "履歴",
+    "empty": "履歴はありません",
+    "clear": "履歴をクリア",
+    "clearConfirm": "すべての履歴をクリアしてもよろしいですか？",
+    "copyOriginal": "原文をコピー",
+    "copyTranslation": "翻訳をコピー",
+    "playTTS": "翻訳を読み上げ",
+    "delete": "削除"
+  },
+  "status": {
+    "listening": "リスニング中...",
+    "translating": "翻訳中...",
+    "idle": "準備完了"
+  },
+  "error": {
+    "realtimeFailed": "リアルタイム翻訳エラー、再試行してください",
+    "connectionFailed": "接続失敗、APIが利用可能か確認してください"
+  },
+  "emptyState": {
+    "title": "マイクを押して開始",
+    "description": "マイクに向かって話すと、原文と翻訳が同時に表示されます"
+  }
+}

@@ -10,9 +10,9 @@ pub async fn summary_generate(
     meeting_state: State<'_, MeetingStoreState>,
     settings_state: State<'_, SettingsState>,
 ) -> Result<MeetingSummary, String> {
-    let base_url = {
+    let (base_url, api_key) = {
         let s = settings_state.inner.lock().map_err(|e| e.to_string())?;
-        s.api.base_url.clone()
+        (s.api.base_url.clone(), s.api.api_key.clone())
     };
     let summary_model = model.unwrap_or_else(|| {
         settings_state.inner.lock()
@@ -49,7 +49,7 @@ pub async fn summary_generate(
         .collect::<Vec<_>>()
         .join("\n\n");
 
-    let parsed = api_client::generate_summary(&base_url, &transcript_text, &summary_model).await?;
+    let parsed = api_client::generate_summary(&base_url, &api_key, &transcript_text, &summary_model).await?;
 
     let summary = MeetingSummary {
         provider: summary_model,

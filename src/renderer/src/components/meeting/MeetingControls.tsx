@@ -1,8 +1,11 @@
+import { useState } from 'react'
 import { Play, Pause, Square, Mic } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { StatusBadge } from '../shared/StatusBadge'
 import { AudioLevelMeter } from '../shared/AudioLevelMeter'
+import { AlertDialog } from '../ui/alert-dialog'
 import { formatDuration } from '../../lib/utils'
+import { useTranslation } from '../../i18n'
 
 interface MeetingControlsProps {
   isRecording: boolean
@@ -27,6 +30,9 @@ export function MeetingControls({
   onPause,
   onResume
 }: MeetingControlsProps) {
+  const { t } = useTranslation()
+  const [showStopDialog, setShowStopDialog] = useState(false)
+
   return (
     <div className="border-t border-border bg-muted/30 px-6 py-4">
       <div className="flex items-center justify-between">
@@ -56,7 +62,7 @@ export function MeetingControls({
               )}
             >
               <Mic size={16} />
-              开始会议
+              {t('meeting.controls.start')}
             </button>
           ) : (
             <>
@@ -73,7 +79,7 @@ export function MeetingControls({
 
               {/* Stop */}
               <button
-                onClick={onStop}
+                onClick={() => setShowStopDialog(true)}
                 className={cn(
                   'flex items-center gap-2 px-5 py-2.5 rounded-full',
                   'bg-destructive text-destructive-foreground',
@@ -82,12 +88,24 @@ export function MeetingControls({
                 )}
               >
                 <Square size={14} />
-                结束会议
+                {t('meeting.controls.stop')}
               </button>
             </>
           )}
         </div>
       </div>
+
+      {/* Stop confirmation dialog */}
+      <AlertDialog
+        open={showStopDialog}
+        onOpenChange={setShowStopDialog}
+        title={t('meeting.stopDialog.title')}
+        description={t('meeting.stopDialog.description')}
+        cancelLabel={t('common.actions.cancel')}
+        confirmLabel={t('meeting.stopDialog.confirm')}
+        onConfirm={onStop}
+        variant="destructive"
+      />
     </div>
   )
 }

@@ -2,6 +2,22 @@ use serde::{Deserialize, Serialize};
 
 /// Shared HTTP client utilities for calling the AI Core Proxy API.
 
+/// Build an HTTP client with optional Bearer token authentication.
+fn create_http_client(api_key: &str) -> Result<reqwest::Client, String> {
+    if !api_key.is_empty() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        let value = reqwest::header::HeaderValue::from_str(&format!("Bearer {}", api_key))
+            .map_err(|e| e.to_string())?;
+        headers.insert(reqwest::header::AUTHORIZATION, value);
+        reqwest::Client::builder()
+            .default_headers(headers)
+            .build()
+            .map_err(|e| e.to_string())
+    } else {
+        Ok(reqwest::Client::new())
+    }
+}
+
 #[derive(Debug, Serialize)]
 struct ChatMessage {
     role: String,
@@ -34,6 +50,7 @@ struct ChatResponse {
 /// `context` is an optional list of (original, translated) pairs for conversation continuity.
 pub async fn translate_text(
     base_url: &str,
+    api_key: &str,
     text: &str,
     source_language: &str,
     target_language: &str,
@@ -78,7 +95,7 @@ pub async fn translate_text(
         content: text.to_string(),
     });
 
-    let client = reqwest::Client::new();
+    let client = create_http_client(api_key)?;
     let resp = client
         .post(format!("{}/v1/chat/completions", base_url))
         .json(&ChatRequest {
@@ -106,6 +123,7 @@ pub async fn translate_text(
 /// Transcribe audio via Whisper API (multipart upload)
 pub async fn transcribe_audio(
     base_url: &str,
+    api_key: &str,
     audio_base64: &str,
     language: &str,
 ) -> Result<String, String> {
@@ -124,7 +142,7 @@ pub async fn transcribe_audio(
         .text("language", language.to_string())
         .part("file", part);
 
-    let client = reqwest::Client::new();
+    let client = create_http_client(api_key)?;
     let resp = client
         .post(format!("{}/v1/audio/transcriptions", base_url))
         .multipart(form)
@@ -150,12 +168,13 @@ pub async fn transcribe_audio(
 /// Synthesize speech via TTS API, returns PCM audio as base64
 pub async fn tts_synthesize(
     base_url: &str,
+    api_key: &str,
     text: &str,
     voice: &str,
     model: &str,
     speed: f32,
 ) -> Result<String, String> {
-    let client = reqwest::Client::new();
+    let client = create_http_client(api_key)?;
     let resp = client
         .post(format!("{}/v1/audio/speech", base_url))
         .json(&serde_json::json!({
@@ -183,10 +202,11 @@ pub async fn tts_synthesize(
 /// Generate meeting summary via Chat Completions API
 pub async fn generate_summary(
     base_url: &str,
+    api_key: &str,
     transcript_text: &str,
     model: &str,
 ) -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::new();
+    let client = create_http_client(api_key)?;
     let resp = client
         .post(format!("{}/v1/chat/completions", base_url))
         .json(&ChatRequest {

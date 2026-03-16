@@ -20,10 +20,18 @@ export function formatDuration(ms: number): string {
   return `${pad(minutes)}:${pad(seconds)}`
 }
 
-// Format ISO date string to display string
-export function formatDateTime(isoString: string): string {
+// Format ISO date string to display string with optional locale support
+export function formatDateTime(isoString: string, locale?: string): string {
   const date = new Date(isoString)
-  return date.toLocaleString('zh-CN', {
+  let localeStr = 'zh-CN'
+  if (locale === 'en') {
+    localeStr = 'en-US'
+  } else if (locale === 'ja') {
+    localeStr = 'ja-JP'
+  } else if (locale) {
+    localeStr = locale
+  }
+  return date.toLocaleString(localeStr, {
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',

@@ -1,0 +1,84 @@
+{
+  "title": "Settings",
+  "subtitle": "Configure application settings",
+  "sections": {
+    "api": "API Configuration",
+    "translation": "Translation",
+    "audio": "Audio",
+    "tts": "Text to Speech",
+    "summary": "AI Summary",
+    "recording": "Recording",
+    "appearance": "Appearance",
+    "language": "Language"
+  },
+  "api": {
+    "baseUrl": "API URL",
+    "baseUrlDesc": "SAP AI Core Proxy service URL",
+    "baseUrlPlaceholder": "http://localhost:3000",
+    "apiKey": "API Key",
+    "apiKeyDesc": "Optional. Required for remote API endpoints. Leave empty for localhost.",
+    "apiKeyPlaceholder": "Enter API key",
+    "apiKeyShow": "Show key",
+    "apiKeyHide": "Hide key"
+  },
+  "translation": {
+    "sourceLanguage": "Source Language",
+    "targetLanguage": "Target Language",
+    "fallbackModel": "Fallback Translation Model",
+    "fallbackModelDesc": "Chat API model used when real-time translation times out"
+  },
+  "audio": {
+    "inputDevice": "Input Device",
+    "inputDeviceDesc": "Select audio input device",
+    "sampleRate": "Sample Rate",
+    "sampleRateDesc": "Audio sample rate (Hz)",
+    "virtualDeviceTip": "Virtual Device",
+    "noDevice": "No device available",
+    "autoSelect": "Auto Select",
+    "virtualDeviceDetected": "Virtual audio device detected: {{devices}}. Select a virtual device to capture system/app audio.",
+    "noVirtualDeviceHint": "No virtual audio device detected. Built-in microphone works fine. To capture system audio, install BlackHole 2ch.",
+    "usingVirtualDevice": "Using virtual device, capturing system/app audio.",
+    "usingPhysicalMic": "Using physical microphone for recording.",
+    "ttsModelFast": "TTS-1 (Fast)",
+    "ttsModelHd": "TTS-1-HD (High Quality)"
+  },
+  "tts": {
+    "enable": "Enable Text to Speech",
+    "enableDesc": "Convert translation results to speech",
+    "voice": "Voice",
+    "voiceDesc": "Select TTS voice",
+    "model": "TTS Model",
+    "modelDesc": "Select TTS model"
+  },
+  "summary": {
+    "model": "Summary Model",
+    "modelDesc": "AI model for generating meeting summaries"
+  },
+  "recording": {
+    "directory": "Recording Directory",
+    "directoryDesc": "Leave empty to save in the meeting data directory.",
+    "directoryPlaceholder": "Same as meeting data directory",
+    "browse": "Browse",
+    "enable": "Enable Meeting Recording",
+    "enableDesc": "Automatically save meeting audio as WAV files"
+  },
+  "appearance": {
+    "theme": "Theme",
+    "themeDesc": "Select app theme",
+    "themeOptions": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
+    }
+  },
+  "language": {
+    "label": "Display Language",
+    "desc": "Select app interface language",
+    "options": {
+      "auto": "Auto Detect",
+      "zh-CN": "简体中文",
+      "en": "English",
+      "ja": "日本語"
+    }
+  }
+}

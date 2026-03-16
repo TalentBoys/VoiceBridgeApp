@@ -6,6 +6,8 @@ use std::sync::Mutex;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub theme: String,
+    #[serde(default)]
+    pub language: String,
     pub audio: AudioSettings,
     pub translation: TranslationSettings,
     pub providers: ProviderSettings,
@@ -45,6 +47,8 @@ fn default_translation_model() -> String {
 #[serde(rename_all = "camelCase")]
 pub struct ApiSettings {
     pub base_url: String,
+    #[serde(default)]
+    pub api_key: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,6 +56,16 @@ pub struct ApiSettings {
 pub struct MeetingSettings {
     pub auto_save: bool,
     pub data_directory: String,
+    /// Recording save directory. Empty string means same as data_directory.
+    #[serde(default)]
+    pub recording_directory: String,
+    /// Whether to record meeting audio as WAV files.
+    #[serde(default = "default_enable_recording")]
+    pub enable_recording: bool,
+}
+
+fn default_enable_recording() -> bool {
+    true
 }
 
 impl Default for AppSettings {
@@ -63,6 +77,7 @@ impl Default for AppSettings {
 
         Self {
             theme: "system".to_string(),
+            language: String::new(),
             audio: AudioSettings {
                 input_device_id: String::new(),
                 sample_rate: 24000,
@@ -80,10 +95,13 @@ impl Default for AppSettings {
             },
             api: ApiSettings {
                 base_url: "http://localhost:3000".to_string(),
+                api_key: String::new(),
             },
             meeting: MeetingSettings {
                 auto_save: true,
                 data_directory: data_dir.to_string_lossy().to_string(),
+                recording_directory: String::new(),
+                enable_recording: true,
             },
         }
     }

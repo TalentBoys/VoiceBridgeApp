@@ -11,6 +11,7 @@ use state::meeting_store::MeetingStoreState;
 use state::learning_store::LearningStoreState;
 use services::realtime::RealtimeState;
 use services::audio_output::AudioOutputState;
+use services::audio_recorder::AudioRecorderState;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -20,11 +21,13 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(SettingsState::new())
         .manage(MeetingStoreState::new())
         .manage(LearningStoreState::new())
         .manage(RealtimeState(Arc::new(Mutex::new(None))))
         .manage(AudioOutputState::new())
+        .manage(AudioRecorderState::new())
         .invoke_handler(tauri::generate_handler![
             // Settings
             commands::settings::settings_get_all,

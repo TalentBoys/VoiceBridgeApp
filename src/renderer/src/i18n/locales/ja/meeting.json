@@ -1,0 +1,40 @@
+{
+  "sourceLanguage": "元言語",
+  "targetLanguage": "対象言語",
+  "swapLanguages": "言語を入れ替え",
+  "ttsToggle": "音声合成",
+  "mirrorOutput": "ミラー出力デバイス",
+  "mirrorOutputDesc": "仮想オーディオデバイスを選択して翻訳音声を会議ソフトにルーティング",
+  "selectMirrorDevice": "ミラーデバイスを選択",
+  "noMirrorDevice": "なし",
+  "noInputDevice": "オーディオ入力デバイスが検出されません",
+  "noInputDeviceDesc": "システム設定でオーディオデバイスを確認してください",
+  "virtualDeviceHint": "仮想デバイスを使用中、ネイティブキャプチャで取得します",
+  "subtitle": "リアルタイム音声翻訳",
+  "ttsOn": "読み上げON",
+  "ttsOff": "読み上げOFF",
+  "speakerOnly": "スピーカーのみ",
+  "virtualDevices": "仮想デバイス",
+  "allOutputs": "すべての出力",
+  "micHint": "マイクで録音中。システムオーディオをキャプチャするには、設定で切り替えてください：",
+  "audioInput": "オーディオ入力",
+  "systemAudio": "システムオーディオ",
+  "controls": {
+    "start": "会議を開始",
+    "stop": "会議を終了",
+    "pause": "一時停止",
+    "resume": "再開"
+  },
+  "transcript": {
+    "title": "リアルタイム文字起こし",
+    "waiting": "音声入力を待機中...",
+    "startPrompt": "会議を開始してリアルタイム文字起こしを表示",
+    "original": "原文",
+    "translation": "翻訳"
+  },
+  "stopDialog": {
+    "title": "会議を終了",
+    "description": "現在の会議を終了してもよろしいですか？会議記録は保存されます。",
+    "confirm": "会議を終了"
+  }
+}

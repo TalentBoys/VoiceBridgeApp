@@ -1,0 +1,35 @@
+{
+  "appName": "VoiceBridge",
+  "nav": {
+    "meeting": "会议",
+    "learning": "学习",
+    "archive": "记录",
+    "settings": "设置"
+  },
+  "status": {
+    "connected": "已连接",
+    "connecting": "连接中",
+    "disconnected": "已断开",
+    "error": "错误",
+    "recording": "录制中",
+    "paused": "已暂停"
+  },
+  "actions": {
+    "cancel": "取消",
+    "confirm": "确认",
+    "delete": "删除",
+    "back": "返回",
+    "save": "保存",
+    "copy": "复制",
+    "close": "关闭",
+    "search": "搜索",
+    "selectAll": "全选",
+    "deselectAll": "取消全选",
+    "copied": "已复制"
+  },
+  "recommended": "(推荐)",
+  "autoDetect": "自动检测",
+  "noData": "暂无数据",
+  "loading": "加载中...",
+  "meetingInProgress": "会议进行中"
+}

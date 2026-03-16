@@ -1,0 +1,84 @@
+{
+  "title": "設定",
+  "subtitle": "アプリケーション設定を構成",
+  "sections": {
+    "api": "API 設定",
+    "translation": "翻訳設定",
+    "audio": "オーディオ設定",
+    "tts": "音声合成",
+    "summary": "AI 要約",
+    "recording": "録音設定",
+    "appearance": "外観",
+    "language": "言語"
+  },
+  "api": {
+    "baseUrl": "API URL",
+    "baseUrlDesc": "SAP AI Core Proxy サービスURL",
+    "baseUrlPlaceholder": "http://localhost:3000",
+    "apiKey": "API キー",
+    "apiKeyDesc": "任意。リモートAPIエンドポイントに必要です。ローカルホストの場合は空のままにしてください。",
+    "apiKeyPlaceholder": "API キーを入力",
+    "apiKeyShow": "キーを表示",
+    "apiKeyHide": "キーを非表示"
+  },
+  "translation": {
+    "sourceLanguage": "元言語",
+    "targetLanguage": "対象言語",
+    "fallbackModel": "フォールバック翻訳モデル",
+    "fallbackModelDesc": "リアルタイム翻訳タイムアウト時に使用するChat APIモデル"
+  },
+  "audio": {
+    "inputDevice": "入力デバイス",
+    "inputDeviceDesc": "オーディオ入力デバイスを選択",
+    "sampleRate": "サンプルレート",
+    "sampleRateDesc": "オーディオサンプルレート（Hz）",
+    "virtualDeviceTip": "仮想デバイス",
+    "noDevice": "利用可能なデバイスなし",
+    "autoSelect": "自動選択",
+    "virtualDeviceDetected": "仮想オーディオデバイスを検出：{{devices}}。仮想デバイスを選択してシステム/アプリのオーディオをキャプチャできます。",
+    "noVirtualDeviceHint": "仮想オーディオデバイスが検出されませんでした。内蔵マイクで正常に動作します。システムオーディオをキャプチャするには、BlackHole 2chをインストールしてください。",
+    "usingVirtualDevice": "仮想デバイスを使用中、システム/アプリのオーディオをキャプチャします。",
+    "usingPhysicalMic": "物理マイクで録音中。",
+    "ttsModelFast": "TTS-1（高速）",
+    "ttsModelHd": "TTS-1-HD（高品質）"
+  },
+  "tts": {
+    "enable": "音声合成を有効化",
+    "enableDesc": "翻訳結果を音声に変換",
+    "voice": "音声",
+    "voiceDesc": "TTS音声を選択",
+    "model": "TTSモデル",
+    "modelDesc": "TTSモデルを選択"
+  },
+  "summary": {
+    "model": "要約モデル",
+    "modelDesc": "会議要約生成用AIモデル"
+  },
+  "recording": {
+    "directory": "録音保存ディレクトリ",
+    "directoryDesc": "空の場合、会議データディレクトリに保存されます。",
+    "directoryPlaceholder": "会議データと同じディレクトリ",
+    "browse": "参照",
+    "enable": "会議録音を有効化",
+    "enableDesc": "会議音声を自動的にWAVファイルとして保存"
+  },
+  "appearance": {
+    "theme": "テーマ",
+    "themeDesc": "アプリテーマを選択",
+    "themeOptions": {
+      "light": "ライト",
+      "dark": "ダーク",
+      "system": "システム"
+    }
+  },
+  "language": {
+    "label": "表示言語",
+    "desc": "アプリの表示言語を選択",
+    "options": {
+      "auto": "自動検出",
+      "zh-CN": "简体中文",
+      "en": "English",
+      "ja": "日本語"
+    }
+  }
+}

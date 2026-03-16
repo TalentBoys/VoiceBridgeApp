@@ -7,9 +7,9 @@ pub async fn tts_synthesize(
     options: serde_json::Value,
     settings_state: State<'_, SettingsState>,
 ) -> Result<String, String> {
-    let base_url = {
+    let (base_url, api_key) = {
         let s = settings_state.inner.lock().map_err(|e| e.to_string())?;
-        s.api.base_url.clone()
+        (s.api.base_url.clone(), s.api.api_key.clone())
     };
 
     let text = options.get("text").and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -17,5 +17,5 @@ pub async fn tts_synthesize(
     let model = options.get("model").and_then(|v| v.as_str()).unwrap_or("tts-1").to_string();
     let speed = options.get("speed").and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
 
-    api_client::tts_synthesize(&base_url, &text, &voice, &model, speed).await
+    api_client::tts_synthesize(&base_url, &api_key, &text, &voice, &model, speed).await
 }

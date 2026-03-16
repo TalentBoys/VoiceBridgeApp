@@ -6,24 +6,28 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { useAppStore } from '../../stores/appStore'
+import { useMeetingStore } from '../../stores/meetingStore'
+import { useTranslation } from '../../i18n'
 import type { PageId } from '../../types'
 import { cn } from '../../lib/utils'
 
 interface NavItemConfig {
   id: PageId
-  label: string
+  labelKey: string
   icon: LucideIcon
 }
 
 const navItems: NavItemConfig[] = [
-  { id: 'meeting', label: '会议翻译', icon: Languages },
-  { id: 'learning', label: '语言学习', icon: GraduationCap },
-  { id: 'archive', label: '会议记录', icon: Archive },
-  { id: 'settings', label: '设置', icon: Settings }
+  { id: 'meeting', labelKey: 'common.nav.meeting', icon: Languages },
+  { id: 'learning', labelKey: 'common.nav.learning', icon: GraduationCap },
+  { id: 'archive', labelKey: 'common.nav.archive', icon: Archive },
+  { id: 'settings', labelKey: 'common.nav.settings', icon: Settings }
 ]
 
 export function Sidebar() {
   const { currentPage, setCurrentPage, sidebarCollapsed } = useAppStore()
+  const isMeetingActive = useMeetingStore((s) => s.currentMeeting !== null)
+  const { t } = useTranslation()
 
   return (
     <div
@@ -47,25 +51,46 @@ export function Sidebar() {
         {navItems.map((item) => {
           const Icon = item.icon
           const isActive = currentPage === item.id
+          // Disable non-meeting tabs during active meeting
+          const isDisabled = isMeetingActive && item.id !== 'meeting'
 
           return (
             <button
               key={item.id}
-              onClick={() => setCurrentPage(item.id)}
+              onClick={() => {
+                if (!isDisabled) {
+                  setCurrentPage(item.id)
+                }
+              }}
+              title={isDisabled ? t('common.meetingInProgress') : undefined}
               className={cn(
                 'no-drag w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm',
                 'transition-colors duration-150',
-                isActive
-                  ? 'bg-primary/10 text-primary font-medium'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                isDisabled && 'opacity-40 cursor-not-allowed',
+                !isDisabled && isActive && 'bg-primary/10 text-primary font-medium',
+                !isDisabled && !isActive && 'text-muted-foreground hover:bg-muted hover:text-foreground'
               )}
             >
               <Icon size={20} />
-              {!sidebarCollapsed && <span>{item.label}</span>}
+              {!sidebarCollapsed && <span>{t(item.labelKey)}</span>}
             </button>
           )
         })}
       </nav>
+
+      {/* Meeting active indicator */}
+      {isMeetingActive && (
+        <div className="px-3 pb-2">
+          <div className="flex items-center gap-2 px-2 py-1.5 rounded-lg bg-red-500/10">
+            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+            {!sidebarCollapsed && (
+              <span className="text-xs text-red-500 font-medium">
+                {t('common.meetingInProgress')}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Version info */}
       <div className="p-3 text-center">

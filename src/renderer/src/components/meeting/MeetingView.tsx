@@ -10,10 +10,12 @@ import { MeetingControls } from './MeetingControls'
 import { cn } from '../../lib/utils'
 import { SUPPORTED_LANGUAGES } from '../../lib/constants'
 import { api } from '../../lib/tauri-bridge'
+import { useTranslation } from '../../i18n'
 
 export function MeetingView() {
   const { settings } = useSettingsStore()
   const { devices, outputDevices, hasVirtualDevice, systemAudioDevice, virtualDevices, virtualOutputDevices } = useAudioDevices()
+  const { t } = useTranslation()
 
   const {
     currentMeeting,
@@ -101,9 +103,9 @@ export function MeetingView() {
     <div className="h-full flex flex-col">
       {/* Header */}
       <div className="px-6 py-4 border-b border-border">
-        <h1 className="text-lg font-semibold">会议翻译</h1>
+        <h1 className="text-lg font-semibold">{t('common.nav.meeting')}</h1>
         <p className="text-sm text-muted-foreground mt-1">
-          实时语音翻译 · 边说边译
+          {t('meeting.subtitle')}
         </p>
       </div>
 
@@ -118,7 +120,7 @@ export function MeetingView() {
         >
           {SUPPORTED_LANGUAGES.map((lang) => (
             <option key={lang.code} value={lang.code}>
-              {lang.label}
+              {lang.code === 'auto' ? t('common.autoDetect') : lang.label}
             </option>
           ))}
         </select>
@@ -127,7 +129,7 @@ export function MeetingView() {
           onClick={swapLanguages}
           disabled={isRecording}
           className="p-1.5 rounded-full hover:bg-muted transition-colors disabled:opacity-50"
-          title="交换语言"
+          title={t('meeting.swapLanguages')}
         >
           <ArrowRightLeft size={14} className="text-muted-foreground" />
         </button>
@@ -162,7 +164,7 @@ export function MeetingView() {
           )}
         >
           {enableTTS ? <Volume2 size={14} /> : <VolumeX size={14} />}
-          {enableTTS ? '朗读已开启' : '朗读已关闭'}
+          {enableTTS ? t('meeting.ttsOn') : t('meeting.ttsOff')}
         </button>
 
         {/* Mirror output to virtual device (Teams/Zoom) */}
@@ -175,11 +177,11 @@ export function MeetingView() {
               value={mirrorDeviceId}
               onChange={(e) => setMirrorDeviceId(e.target.value)}
               className="px-2 py-1.5 rounded-lg border border-border bg-background text-xs"
-              title="语音输出到 Teams/Zoom 等应用"
+              title={t('meeting.mirrorOutputDesc')}
             >
-              <option value="">仅扬声器</option>
+              <option value="">{t('meeting.speakerOnly')}</option>
               {virtualOutputDevices.length > 0 && (
-                <optgroup label="虚拟设备">
+                <optgroup label={t('meeting.virtualDevices')}>
                   {virtualOutputDevices.map((d) => (
                     <option key={d.deviceId} value={d.deviceId}>
                       {d.label}
@@ -187,7 +189,7 @@ export function MeetingView() {
                   ))}
                 </optgroup>
               )}
-              <optgroup label="全部输出">
+              <optgroup label={t('meeting.allOutputs')}>
                 {outputDevices.filter((d) => !d.isVirtualDevice).map((d) => (
                   <option key={d.deviceId} value={d.deviceId}>
                     {d.label}
@@ -204,9 +206,9 @@ export function MeetingView() {
         <div className="mx-6 mt-4 p-3 rounded-lg bg-yellow-500/10 border border-yellow-500/20 flex items-start gap-3">
           <AlertCircle size={18} className="text-yellow-600 mt-0.5 shrink-0" />
           <div className="text-sm">
-            <p className="font-medium text-yellow-600">未选择音频输入设备</p>
+            <p className="font-medium text-yellow-600">{t('meeting.noInputDevice')}</p>
             <p className="text-muted-foreground mt-1">
-              请在「设置」中选择音频输入设备。可使用内置麦克风或虚拟音频设备。
+              {t('meeting.noInputDeviceDesc')}
             </p>
           </div>
         </div>
@@ -217,8 +219,8 @@ export function MeetingView() {
         <div className="mx-6 mt-4 p-3 rounded-lg bg-blue-500/5 border border-blue-500/15 flex items-start gap-3">
           <Info size={16} className="text-blue-500 mt-0.5 shrink-0" />
           <div className="text-xs text-muted-foreground">
-            当前使用麦克风录音。如需捕获系统音频，可在「设置」中切换到
-            {virtualDevices.map((d) => ` ${d.label}`).join('、')}。
+            {t('meeting.micHint')}
+            {virtualDevices.map((d) => ` ${d.label}`).join(', ')}
           </div>
         </div>
       )}
@@ -227,8 +229,8 @@ export function MeetingView() {
       {deviceId && !isRecording && (
         <div className="px-6 pt-3">
           <span className="text-xs text-muted-foreground">
-            音频输入: {selectedDeviceInfo?.label || deviceId}
-            {isCapturingSystemAudio && ' (捕获系统音频)'}
+            {t('meeting.audioInput')}: {selectedDeviceInfo?.label || deviceId}
+            {isCapturingSystemAudio && ` (${t('meeting.systemAudio')})`}
           </span>
         </div>
       )}
