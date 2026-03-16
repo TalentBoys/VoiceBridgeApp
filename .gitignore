@@ -17,3 +17,6 @@ src-tauri/gen/
 
 # Test scripts output
 /tmp/
+
+# Claude Code
+.claude/
