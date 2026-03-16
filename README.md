@@ -79,6 +79,19 @@ VoiceBridge supports two audio capture modes:
 1. **Physical Microphone** — Works out of the box. The browser captures audio via `getUserMedia`.
 2. **Virtual Audio Device** — For capturing system or application audio (e.g., meeting apps). Install [BlackHole 2ch](https://existential.audio/blackhole/) and select it in Settings > Audio > Input Device.
 
+### Recording Both Sides in a Meeting
+
+When using a virtual audio device (e.g., BlackHole) to capture a Teams/Zoom meeting, only the **remote participants' audio** is recorded — your own voice goes directly from your microphone to the meeting app and is not routed through the virtual device.
+
+To capture **both sides** of the conversation, create an **Aggregate Device** on macOS:
+
+1. Open **Audio MIDI Setup** (search in Spotlight)
+2. Click **+** at the bottom left → **Create Aggregate Device**
+3. Check both **BlackHole 2ch** and your **microphone** (built-in mic, USB mic, or Bluetooth headset)
+4. In VoiceBridge Settings > Audio > Input Device, select this Aggregate Device
+
+> **Note:** If you switch between microphones (e.g., built-in mic ↔ Bluetooth headset), you need to update the Aggregate Device to include the currently active microphone.
+
 ## Configuration
 
 All settings are configured through the in-app Settings page:
