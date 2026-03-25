@@ -280,6 +280,52 @@ pub async fn transcribe_audio(
     Ok(result.text)
 }
 
+/// Transcribe audio from raw file bytes via Whisper API (multipart upload)
+pub async fn transcribe_audio_file(
+    base_url: &str,
+    api_key: &str,
+    file_bytes: Vec<u8>,
+    file_name: &str,
+    mime_type: &str,
+    language: &str,
+) -> Result<String, String> {
+    let part = reqwest::multipart::Part::bytes(file_bytes)
+        .file_name(file_name.to_string())
+        .mime_str(mime_type)
+        .map_err(|e| e.to_string())?;
+
+    let mut form = reqwest::multipart::Form::new()
+        .text("model", "whisper-1")
+        .part("file", part);
+
+    // Omit language field for auto-detect
+    if !language.is_empty() && language != "auto" {
+        form = form.text("language", language.to_string());
+    }
+
+    let client = create_http_client(api_key)?;
+    let resp = client
+        .post(format!("{}/v1/audio/transcriptions", base_url))
+        .multipart(form)
+        .send()
+        .await
+        .map_err(|e| format!("Transcription request failed: {}", e))?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Transcription API error: {} - {}", status, body));
+    }
+
+    #[derive(Deserialize)]
+    struct TranscriptionResponse {
+        text: String,
+    }
+
+    let result: TranscriptionResponse = resp.json().await.map_err(|e| format!("Failed to parse transcription: {}", e))?;
+    Ok(result.text)
+}
+
 /// Synthesize speech via TTS API, returns PCM audio as base64
 pub async fn tts_synthesize(
     base_url: &str,
@@ -312,6 +358,145 @@ pub async fn tts_synthesize(
     let bytes = resp.bytes().await.map_err(|e| format!("Failed to read TTS response: {}", e))?;
     use base64::Engine;
     Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
+}
+
+/// Synthesize speech via Qwen TTS API, returns PCM16 audio as base64.
+/// Requests WAV format and decodes via hound to normalize to PCM16 LE.
+pub async fn tts_synthesize_qwen(
+    tts_url: &str,
+    tts_api_key: &str,
+    text: &str,
+    voice: &str,
+    speed: f32,
+    language: &str,
+) -> Result<String, String> {
+    let client = create_http_client(tts_api_key)?;
+
+    let mut body = serde_json::json!({
+        "input": text,
+        "voice": voice,
+        "speed": speed,
+        "response_format": "wav"
+    });
+    if !language.is_empty() {
+        body["language"] = serde_json::Value::String(language.to_string());
+    }
+
+    let resp = client
+        .post(format!("{}/v1/audio/speech", tts_url))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("Qwen TTS request failed: {}", e))?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Qwen TTS API error: {} - {}", status, body));
+    }
+
+    let wav_bytes = resp.bytes().await
+        .map_err(|e| format!("Failed to read Qwen TTS response: {}", e))?;
+
+    // Decode WAV to PCM16 LE using hound
+    let cursor = std::io::Cursor::new(&wav_bytes[..]);
+    let mut reader = hound::WavReader::new(cursor)
+        .map_err(|e| format!("Failed to parse WAV: {}", e))?;
+    let spec = reader.spec();
+
+    let pcm16_bytes: Vec<u8> = match spec.sample_format {
+        hound::SampleFormat::Float => {
+            let mut out = Vec::new();
+            for s in reader.samples::<f32>() {
+                let s = s.map_err(|e| format!("WAV sample error: {}", e))?;
+                let clamped = s.max(-1.0).min(1.0);
+                let i16_val = (clamped * 32767.0) as i16;
+                out.extend_from_slice(&i16_val.to_le_bytes());
+            }
+            out
+        }
+        hound::SampleFormat::Int => {
+            match spec.bits_per_sample {
+                16 => {
+                    let mut out = Vec::new();
+                    for s in reader.samples::<i16>() {
+                        let s = s.map_err(|e| format!("WAV sample error: {}", e))?;
+                        out.extend_from_slice(&s.to_le_bytes());
+                    }
+                    out
+                }
+                24 | 32 => {
+                    let shift = spec.bits_per_sample - 16;
+                    let mut out = Vec::new();
+                    for s in reader.samples::<i32>() {
+                        let s = s.map_err(|e| format!("WAV sample error: {}", e))?;
+                        let i16_val = (s >> shift) as i16;
+                        out.extend_from_slice(&i16_val.to_le_bytes());
+                    }
+                    out
+                }
+                _ => return Err(format!("Unsupported WAV bit depth: {}", spec.bits_per_sample)),
+            }
+        }
+    };
+
+    use base64::Engine;
+    Ok(base64::engine::general_purpose::STANDARD.encode(&pcm16_bytes))
+}
+
+/// List registered speakers on the Qwen TTS server.
+pub async fn tts_list_speakers(
+    tts_url: &str,
+    tts_api_key: &str,
+) -> Result<serde_json::Value, String> {
+    let client = create_http_client(tts_api_key)?;
+    let resp = client
+        .get(format!("{}/v1/speakers", tts_url))
+        .send()
+        .await
+        .map_err(|e| format!("List speakers failed: {}", e))?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("List speakers API error: {} - {}", status, body));
+    }
+
+    resp.json().await.map_err(|e| format!("Failed to parse speakers response: {}", e))
+}
+
+/// Register a voice clone speaker on the Qwen TTS server.
+pub async fn tts_register_speaker(
+    tts_url: &str,
+    tts_api_key: &str,
+    name: &str,
+    ref_audio_bytes: Vec<u8>,
+    ref_text: &str,
+) -> Result<serde_json::Value, String> {
+    let client = create_http_client(tts_api_key)?;
+    let audio_part = reqwest::multipart::Part::bytes(ref_audio_bytes)
+        .file_name("ref_audio.wav")
+        .mime_str("audio/wav")
+        .map_err(|e| e.to_string())?;
+    let form = reqwest::multipart::Form::new()
+        .text("name", name.to_string())
+        .text("ref_text", ref_text.to_string())
+        .part("ref_audio", audio_part);
+
+    let resp = client
+        .post(format!("{}/v1/speakers", tts_url))
+        .multipart(form)
+        .send()
+        .await
+        .map_err(|e| format!("Register speaker failed: {}", e))?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        return Err(format!("Register speaker API error: {} - {}", status, body));
+    }
+
+    resp.json().await.map_err(|e| format!("Failed to parse register response: {}", e))
 }
 
 /// Generate meeting summary via Chat Completions API (OpenAI) or generateContent API (Gemini).

@@ -25,7 +25,13 @@
     "apiKeyHide": "キーを非表示",
     "fallbackApiKey": "フォールバック API キー",
     "fallbackApiKeyDesc": "フォールバックエンドポイント用APIキー。空の場合はメインAPIキーを使用。",
-    "fallbackApiKeyPlaceholder": "フォールバックAPIキーを入力"
+    "fallbackApiKeyPlaceholder": "フォールバックAPIキーを入力",
+    "ttsUrl": "TTS サービス URL",
+    "ttsUrlDesc": "任意。自前の TTS サービス URL（例：Qwen TTS）。空の場合は OpenAI TTS を使用。",
+    "ttsUrlPlaceholder": "https://tts.example.com",
+    "ttsApiKey": "TTS API キー",
+    "ttsApiKeyDesc": "TTS サービスの Bearer Token 認証キー。",
+    "ttsApiKeyPlaceholder": "TTS API キーを入力"
   },
   "translation": {
     "sourceLanguage": "元言語",
@@ -78,7 +84,23 @@
     "voice": "音声",
     "voiceDesc": "TTS音声を選択",
     "model": "TTSモデル",
-    "modelDesc": "TTSモデルを選択"
+    "modelDesc": "TTSモデルを選択",
+    "speakers": "ボイスクローン",
+    "noSpeakers": "登録済みのボイスクローンはありません。",
+    "registerSpeaker": "ボイスクローン登録",
+    "registerSpeakerDesc": "参照音声をアップロードしてボイスクローンを作成",
+    "speakerName": "名前",
+    "speakerNamePlaceholder": "例：MyVoice",
+    "refText": "参照テキスト",
+    "refTextPlaceholder": "参照音声の正確な内容",
+    "refAudio": "参照音声",
+    "refAudioBrowse": "音声ファイルを選択",
+    "registerButton": "登録",
+    "registering": "登録中...",
+    "registerSuccess": "ボイスクローンの登録に成功しました！",
+    "registerError": "ボイスクローンの登録に失敗しました。",
+    "refreshSpeakers": "スピーカーリストを更新",
+    "loadingSpeakers": "読み込み中..."
   },
   "summary": {
     "model": "要約モデル",

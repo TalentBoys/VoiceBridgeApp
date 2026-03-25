@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, FolderOpen, RefreshCw } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, FolderOpen, Plus, RefreshCw, Upload } from 'lucide-react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useAudioDevices } from '../../hooks/useAudioDevices'
 import { useTranslation, type Locale } from '../../i18n'
+import { api } from '../../lib/tauri-bridge'
 import {
   SUPPORTED_LANGUAGES,
   SUMMARY_MODELS,
@@ -27,14 +28,73 @@ export function SettingsView() {
   // Toggle visibility of the API key field
   const [showApiKey, setShowApiKey] = useState(false)
   const [showFallbackApiKey, setShowFallbackApiKey] = useState(false)
+  const [showTtsApiKey, setShowTtsApiKey] = useState(false)
   // Toggle visibility of the system audio setup guide
   const [showSystemAudioGuide, setShowSystemAudioGuide] = useState(false)
+
+  // Qwen TTS speaker management
+  const [qwenSpeakers, setQwenSpeakers] = useState<string[]>([])
+  const [loadingSpeakers, setLoadingSpeakers] = useState(false)
+  const [showSpeakerRegistration, setShowSpeakerRegistration] = useState(false)
+  const [newSpeakerName, setNewSpeakerName] = useState('')
+  const [newSpeakerRefText, setNewSpeakerRefText] = useState('')
+  const [newSpeakerAudioFile, setNewSpeakerAudioFile] = useState<File | null>(null)
+  const [registeringStatus, setRegisteringStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!loaded) {
       loadSettings()
     }
   }, [loaded, loadSettings])
+
+  const isQwenTTS = !!settings.api.ttsUrl
+
+  // Fetch Qwen speakers when TTS URL is configured
+  useEffect(() => {
+    if (isQwenTTS && loaded) {
+      fetchSpeakers()
+    }
+  }, [isQwenTTS, loaded, settings.api.ttsUrl])
+
+  function fetchSpeakers() {
+    setLoadingSpeakers(true)
+    api.tts.listSpeakers()
+      .then((result) => setQwenSpeakers([...(result.builtin || []), ...(result.cached || [])]))
+      .catch(() => setQwenSpeakers([]))
+      .finally(() => setLoadingSpeakers(false))
+  }
+
+  async function handleRegisterSpeaker() {
+    if (!newSpeakerName || !newSpeakerRefText || !newSpeakerAudioFile) return
+    setRegisteringStatus('loading')
+    try {
+      const arrayBuffer = await newSpeakerAudioFile.arrayBuffer()
+      const uint8 = new Uint8Array(arrayBuffer)
+      let binary = ''
+      for (let i = 0; i < uint8.length; i++) {
+        binary += String.fromCharCode(uint8[i])
+      }
+      const base64 = btoa(binary)
+      await api.tts.registerSpeaker(newSpeakerName, base64, newSpeakerRefText)
+      setRegisteringStatus('success')
+      // Auto-select the new speaker
+      updateSettings({ audio: { ...settings.audio, ttsVoice: newSpeakerName } })
+      // Reset form
+      setNewSpeakerName('')
+      setNewSpeakerRefText('')
+      setNewSpeakerAudioFile(null)
+      if (fileInputRef.current) fileInputRef.current.value = ''
+      setShowSpeakerRegistration(false)
+      // Refresh speaker list
+      fetchSpeakers()
+      setTimeout(() => setRegisteringStatus('idle'), 3000)
+    } catch (err) {
+      console.error('Speaker registration failed:', err)
+      setRegisteringStatus('error')
+      setTimeout(() => setRegisteringStatus('idle'), 3000)
+    }
+  }
 
   if (!loaded) {
     return (
@@ -158,6 +218,47 @@ export function SettingsView() {
               {t('settings.api.fallbackApiKeyDesc')}
             </p>
           </Field>
+          <Field label={t('settings.api.ttsUrl')}>
+            <input
+              type="text"
+              value={settings.api.ttsUrl}
+              onChange={(e) =>
+                updateSettings({ api: { ...settings.api, ttsUrl: e.target.value } })
+              }
+              className="input-field"
+              placeholder={t('settings.api.ttsUrlPlaceholder')}
+            />
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.api.ttsUrlDesc')}
+            </p>
+          </Field>
+          {isQwenTTS && (
+          <Field label={t('settings.api.ttsApiKey')}>
+            <div className="relative">
+              <input
+                type={showTtsApiKey ? 'text' : 'password'}
+                value={settings.api.ttsApiKey}
+                onChange={(e) =>
+                  updateSettings({ api: { ...settings.api, ttsApiKey: e.target.value } })
+                }
+                className="input-field pr-10"
+                placeholder={t('settings.api.ttsApiKeyPlaceholder')}
+              />
+              <button
+                type="button"
+                onClick={() => setShowTtsApiKey(!showTtsApiKey)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground transition-colors"
+                title={showTtsApiKey ? t('settings.api.apiKeyHide') : t('settings.api.apiKeyShow')}
+              >
+                {showTtsApiKey && <EyeOff className="w-4 h-4" />}
+                {!showTtsApiKey && <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.api.ttsApiKeyDesc')}
+            </p>
+          </Field>
+          )}
         </Section>
 
         {/* Translation Settings */}
@@ -404,28 +505,144 @@ export function SettingsView() {
             </label>
           </Field>
           <Field label={t('settings.tts.voice')}>
-            <select
-              value={settings.audio.ttsVoice}
-              onChange={(e) =>
-                updateSettings({
-                  audio: { ...settings.audio, ttsVoice: e.target.value }
-                })
-              }
-              className="input-field"
-            >
-              {TTS_VOICES.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.label}
-                </option>
-              ))}
-            </select>
+            {isQwenTTS ? (
+              <>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={settings.audio.ttsVoice}
+                    onChange={(e) =>
+                      updateSettings({
+                        audio: { ...settings.audio, ttsVoice: e.target.value }
+                      })
+                    }
+                    className="input-field flex-1"
+                    disabled={loadingSpeakers}
+                  >
+                    {loadingSpeakers ? (
+                      <option>{t('settings.tts.loadingSpeakers')}</option>
+                    ) : qwenSpeakers.length === 0 ? (
+                      <option value="">{t('settings.tts.noSpeakers')}</option>
+                    ) : (
+                      qwenSpeakers.map((name) => (
+                        <option key={name} value={name}>{name}</option>
+                      ))
+                    )}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={fetchSpeakers}
+                    disabled={loadingSpeakers}
+                    className="p-2 rounded-md border border-border hover:bg-accent text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+                    title={t('settings.tts.refreshSpeakers')}
+                  >
+                    <RefreshCw size={16} className={loadingSpeakers ? 'animate-spin' : ''} />
+                  </button>
+                </div>
+                {/* Speaker Registration */}
+                <div className="mt-3 rounded-lg border border-border overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setShowSpeakerRegistration(!showSpeakerRegistration)}
+                    className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent/50 transition-colors"
+                  >
+                    {showSpeakerRegistration
+                      ? <ChevronDown className="w-4 h-4 shrink-0" />
+                      : <Plus className="w-4 h-4 shrink-0" />}
+                    <span className="font-medium">{t('settings.tts.registerSpeaker')}</span>
+                  </button>
+                  {showSpeakerRegistration && (
+                    <div className="px-4 pb-4 pt-2 space-y-3 border-t border-border bg-muted/30">
+                      <p className="text-xs text-muted-foreground">{t('settings.tts.registerSpeakerDesc')}</p>
+                      <div className="space-y-1.5">
+                        <label className="text-xs text-muted-foreground">{t('settings.tts.speakerName')}</label>
+                        <input
+                          type="text"
+                          value={newSpeakerName}
+                          onChange={(e) => setNewSpeakerName(e.target.value)}
+                          className="input-field"
+                          placeholder={t('settings.tts.speakerNamePlaceholder')}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-xs text-muted-foreground">{t('settings.tts.refText')}</label>
+                        <input
+                          type="text"
+                          value={newSpeakerRefText}
+                          onChange={(e) => setNewSpeakerRefText(e.target.value)}
+                          className="input-field"
+                          placeholder={t('settings.tts.refTextPlaceholder')}
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-xs text-muted-foreground">{t('settings.tts.refAudio')}</label>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="px-3 py-1.5 text-sm border border-border rounded-md hover:bg-accent transition-colors flex items-center gap-1.5"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            {t('settings.tts.refAudioBrowse')}
+                          </button>
+                          {newSpeakerAudioFile && (
+                            <span className="text-xs text-muted-foreground truncate max-w-48">
+                              {newSpeakerAudioFile.name}
+                            </span>
+                          )}
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept="audio/*"
+                            className="hidden"
+                            onChange={(e) => setNewSpeakerAudioFile(e.target.files?.[0] || null)}
+                          />
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={handleRegisterSpeaker}
+                          disabled={registeringStatus === 'loading' || !newSpeakerName || !newSpeakerRefText || !newSpeakerAudioFile}
+                          className="px-4 py-1.5 text-sm bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors disabled:opacity-50"
+                        >
+                          {registeringStatus === 'loading' ? t('settings.tts.registering') : t('settings.tts.registerButton')}
+                        </button>
+                        {registeringStatus === 'success' && (
+                          <span className="text-xs text-green-600">{t('settings.tts.registerSuccess')}</span>
+                        )}
+                        {registeringStatus === 'error' && (
+                          <span className="text-xs text-red-600">{t('settings.tts.registerError')}</span>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <select
+                value={settings.audio.ttsVoice}
+                onChange={(e) =>
+                  updateSettings({
+                    audio: { ...settings.audio, ttsVoice: e.target.value }
+                  })
+                }
+                className="input-field"
+              >
+                {TTS_VOICES.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            )}
           </Field>
+          {!isQwenTTS && (
           <Field label={t('settings.tts.model')}>
             <select
               value={settings.audio.ttsModel}
               onChange={(e) =>
                 updateSettings({
-                  audio: { ...settings.audio, ttsModel: e.target.value as 'tts-1' | 'tts-1-hd' }
+                  audio: { ...settings.audio, ttsModel: e.target.value }
                 })
               }
               className="input-field"
@@ -434,6 +651,7 @@ export function SettingsView() {
               <option value="tts-1-hd">{t('settings.audio.ttsModelHd')}</option>
             </select>
           </Field>
+          )}
         </Section>
 
         {/* Summary Settings */}

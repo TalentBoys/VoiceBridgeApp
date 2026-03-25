@@ -63,6 +63,8 @@ fn main() {
             commands::realtime::realtime_native_capture_active,
             // TTS
             commands::tts::tts_synthesize,
+            commands::tts::tts_list_speakers,
+            commands::tts::tts_register_speaker,
             // Summary
             commands::summary::summary_generate,
             // Learning
@@ -72,6 +74,9 @@ fn main() {
             commands::learning::learning_history_add,
             commands::learning::learning_history_delete,
             commands::learning::learning_history_clear,
+            commands::learning::learning_transcribe_file,
+            commands::learning::learning_save_file,
+            commands::learning::learning_save_wav,
             // Audio output
             commands::audio_output::audio_output_set_primary,
             commands::audio_output::audio_output_set_mirror,

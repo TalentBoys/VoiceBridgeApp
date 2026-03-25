@@ -1,32 +1,48 @@
 {
-  "title": "学习模式",
-  "subtitle": "实时语音翻译 · 边说边译",
-  "original": "原文",
+  "title": "音频文件转录",
+  "subtitle": "上传音频或视频文件进行转录和翻译",
+  "original": "原文转录",
   "translation": "翻译",
-  "startListening": "开始",
-  "stopListening": "停止",
-  "clearText": "清除",
   "sourceLanguage": "源语言",
   "targetLanguage": "目标语言",
   "swapLanguages": "交换语言",
-  "ttsToggle": "语音合成",
-  "ttsOn": "关闭朗读",
-  "ttsOff": "开启朗读",
-  "mirrorOutput": "镜像输出设备",
-  "mirrorOutputDesc": "语音输出到 Teams/Zoom 等应用",
-  "selectMirrorDevice": "选择镜像设备",
-  "noMirrorDevice": "无",
-  "speakerOnly": "仅扬声器",
-  "virtualDevices": "虚拟设备",
-  "allOutputs": "全部输出",
   "noContent": "(无)",
-  "startSpeaking": "开始说话吧",
-  "autoTranslateHint": "说完一句后会自动翻译",
-  "readAll": "朗读全部",
-  "waitingRecognition": "等待识别...",
-  "waitingTranslation": "等待翻译...",
-  "clickToStop": "点击结束并保存",
-  "clickToStart": "点击开始实时翻译",
+  "dropzone": {
+    "title": "拖放音频/视频文件到此处",
+    "description": "或点击浏览文件",
+    "hint": "支持格式: MP3, WAV, M4A, OGG, FLAC, WebM, MP4 (最大 25MB)",
+    "dragging": "松开以添加文件..."
+  },
+  "file": {
+    "selected": "已选文件",
+    "remove": "移除",
+    "transcribe": "开始转录",
+    "newFile": "新文件"
+  },
+  "status": {
+    "transcribing": "正在转录音频...",
+    "translating": "正在翻译文本...",
+    "done": "完成",
+    "idle": "准备就绪"
+  },
+  "download": {
+    "title": "下载",
+    "bilingual": "双语脚本",
+    "originalOnly": "仅原文",
+    "translationOnly": "仅译文"
+  },
+  "tts": {
+    "toggle": "语音合成",
+    "enabled": "TTS 已开启",
+    "disabled": "TTS 已关闭",
+    "test": "测试 TTS",
+    "testing": "测试中...",
+    "testSuccess": "TTS 测试通过",
+    "generate": "生成语音",
+    "generating": "生成中...",
+    "downloadAudio": "下载语音文件",
+    "playPreview": "朗读翻译"
+  },
   "history": {
     "title": "历史记录",
     "empty": "暂无历史记录",
@@ -37,17 +53,12 @@
     "playTTS": "朗读翻译",
     "delete": "删除"
   },
-  "status": {
-    "listening": "正在收听...",
-    "translating": "正在翻译...",
-    "idle": "准备就绪"
-  },
   "error": {
-    "realtimeFailed": "实时翻译出错，请重试",
-    "connectionFailed": "连接失败，请检查 API 是否可用"
-  },
-  "emptyState": {
-    "title": "按下麦克风开始",
-    "description": "对着麦克风说话，原文和翻译会同时显示"
+    "transcriptionFailed": "转录失败，请检查 API 设置",
+    "translationFailed": "翻译失败，请重试",
+    "ttsFailed": "语音合成失败",
+    "fileTooLarge": "文件过大，最大支持 25MB",
+    "unsupportedFormat": "不支持的文件格式",
+    "saveFailed": "文件保存失败"
   }
 }

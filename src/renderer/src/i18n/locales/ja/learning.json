@@ -1,32 +1,48 @@
 {
-  "title": "学習モード",
-  "subtitle": "リアルタイム音声翻訳",
+  "title": "音声ファイル文字起こし",
+  "subtitle": "音声・動画ファイルをアップロードして文字起こしと翻訳",
   "original": "原文",
   "translation": "翻訳",
-  "startListening": "開始",
-  "stopListening": "停止",
-  "clearText": "クリア",
   "sourceLanguage": "元言語",
   "targetLanguage": "対象言語",
   "swapLanguages": "言語を入れ替え",
-  "ttsToggle": "音声合成",
-  "ttsOn": "読み上げOFF",
-  "ttsOff": "読み上げON",
-  "mirrorOutput": "ミラー出力デバイス",
-  "mirrorOutputDesc": "Teams/Zoomに音声をルーティング",
-  "selectMirrorDevice": "ミラーデバイスを選択",
-  "noMirrorDevice": "なし",
-  "speakerOnly": "スピーカーのみ",
-  "virtualDevices": "仮想デバイス",
-  "allOutputs": "すべての出力",
   "noContent": "(なし)",
-  "startSpeaking": "話し始めてください",
-  "autoTranslateHint": "一文ずつ自動翻訳されます",
-  "readAll": "すべて読み上げ",
-  "waitingRecognition": "認識を待機中...",
-  "waitingTranslation": "翻訳を待機中...",
-  "clickToStop": "クリックして停止・保存",
-  "clickToStart": "クリックして翻訳開始",
+  "dropzone": {
+    "title": "音声/動画ファイルをここにドロップ",
+    "description": "またはクリックしてファイルを選択",
+    "hint": "対応形式: MP3, WAV, M4A, OGG, FLAC, WebM, MP4 (最大25MB)",
+    "dragging": "ここにドロップ..."
+  },
+  "file": {
+    "selected": "選択されたファイル",
+    "remove": "削除",
+    "transcribe": "文字起こし開始",
+    "newFile": "新しいファイル"
+  },
+  "status": {
+    "transcribing": "音声を文字起こし中...",
+    "translating": "テキストを翻訳中...",
+    "done": "完了",
+    "idle": "準備完了"
+  },
+  "download": {
+    "title": "ダウンロード",
+    "bilingual": "バイリンガルスクリプト",
+    "originalOnly": "原文のみ",
+    "translationOnly": "翻訳のみ"
+  },
+  "tts": {
+    "toggle": "音声合成",
+    "enabled": "TTS 有効",
+    "disabled": "TTS 無効",
+    "test": "TTS テスト",
+    "testing": "テスト中...",
+    "testSuccess": "TTS テスト成功",
+    "generate": "音声を生成",
+    "generating": "生成中...",
+    "downloadAudio": "音声をダウンロード",
+    "playPreview": "翻訳を読み上げ"
+  },
   "history": {
     "title": "履歴",
     "empty": "履歴はありません",
@@ -37,17 +53,12 @@
     "playTTS": "翻訳を読み上げ",
     "delete": "削除"
   },
-  "status": {
-    "listening": "リスニング中...",
-    "translating": "翻訳中...",
-    "idle": "準備完了"
-  },
   "error": {
-    "realtimeFailed": "リアルタイム翻訳エラー、再試行してください",
-    "connectionFailed": "接続失敗、APIが利用可能か確認してください"
-  },
-  "emptyState": {
-    "title": "マイクを押して開始",
-    "description": "マイクに向かって話すと、原文と翻訳が同時に表示されます"
+    "transcriptionFailed": "文字起こしに失敗しました。API設定を確認してください。",
+    "translationFailed": "翻訳に失敗しました。もう一度お試しください。",
+    "ttsFailed": "音声合成に失敗しました。",
+    "fileTooLarge": "ファイルが大きすぎます。最大25MBです。",
+    "unsupportedFormat": "サポートされていないファイル形式です。",
+    "saveFailed": "ファイルの保存に失敗しました。"
   }
 }

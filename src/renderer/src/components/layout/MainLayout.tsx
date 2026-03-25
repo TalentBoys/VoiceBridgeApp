@@ -2,7 +2,7 @@ import { Sidebar } from './Sidebar'
 import { TitleBar } from './TitleBar'
 import { useAppStore } from '../../stores/appStore'
 import { MeetingView } from '../meeting/MeetingView'
-import { LearningView } from '../learning/LearningView'
+import { TranscribeView } from '../learning/TranscribeView'
 import { ArchiveView } from '../archive/ArchiveView'
 import { SettingsView } from '../settings/SettingsView'
 
@@ -16,7 +16,7 @@ export function MainLayout() {
         <TitleBar />
         <main className="flex-1 overflow-auto">
           {currentPage === 'meeting' && <MeetingView />}
-          {currentPage === 'learning' && <LearningView />}
+          {currentPage === 'transcribe' && <TranscribeView />}
           {currentPage === 'archive' && <ArchiveView />}
           {currentPage === 'settings' && <SettingsView />}
         </main>

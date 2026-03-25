@@ -25,7 +25,13 @@
     "apiKeyHide": "Hide key",
     "fallbackApiKey": "Fallback API Key",
     "fallbackApiKeyDesc": "API key for fallback endpoint. Leave empty to use the main API key.",
-    "fallbackApiKeyPlaceholder": "Enter fallback API key"
+    "fallbackApiKeyPlaceholder": "Enter fallback API key",
+    "ttsUrl": "TTS Service URL",
+    "ttsUrlDesc": "Optional. URL for a self-hosted TTS service (e.g. Qwen TTS). Leave empty to use OpenAI TTS.",
+    "ttsUrlPlaceholder": "https://tts.example.com",
+    "ttsApiKey": "TTS API Key",
+    "ttsApiKeyDesc": "Bearer token for authenticating with the TTS service.",
+    "ttsApiKeyPlaceholder": "Enter TTS API key"
   },
   "translation": {
     "sourceLanguage": "Source Language",
@@ -78,7 +84,23 @@
     "voice": "Voice",
     "voiceDesc": "Select TTS voice",
     "model": "TTS Model",
-    "modelDesc": "Select TTS model"
+    "modelDesc": "Select TTS model",
+    "speakers": "Voice Clones",
+    "noSpeakers": "No voice clones registered yet.",
+    "registerSpeaker": "Register Voice Clone",
+    "registerSpeakerDesc": "Upload reference audio to create a voice clone",
+    "speakerName": "Speaker Name",
+    "speakerNamePlaceholder": "e.g. MyVoice",
+    "refText": "Reference Text",
+    "refTextPlaceholder": "Exact transcript of the reference audio",
+    "refAudio": "Reference Audio",
+    "refAudioBrowse": "Choose Audio File",
+    "registerButton": "Register",
+    "registering": "Registering...",
+    "registerSuccess": "Voice clone registered successfully!",
+    "registerError": "Failed to register voice clone.",
+    "refreshSpeakers": "Refresh speaker list",
+    "loadingSpeakers": "Loading speakers..."
   },
   "summary": {
     "model": "Summary Model",

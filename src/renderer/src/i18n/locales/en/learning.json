@@ -1,32 +1,48 @@
 {
-  "title": "Learning Mode",
-  "subtitle": "Real-time voice translation",
-  "original": "Original",
+  "title": "Audio File Transcription",
+  "subtitle": "Upload audio or video files for transcription and translation",
+  "original": "Original Transcript",
   "translation": "Translation",
-  "startListening": "Start",
-  "stopListening": "Stop",
-  "clearText": "Clear",
   "sourceLanguage": "Source Language",
   "targetLanguage": "Target Language",
   "swapLanguages": "Swap Languages",
-  "ttsToggle": "Text to Speech",
-  "ttsOn": "TTS Off",
-  "ttsOff": "TTS On",
-  "mirrorOutput": "Mirror Output Device",
-  "mirrorOutputDesc": "Route speech to Teams/Zoom",
-  "selectMirrorDevice": "Select Mirror Device",
-  "noMirrorDevice": "None",
-  "speakerOnly": "Speaker Only",
-  "virtualDevices": "Virtual Devices",
-  "allOutputs": "All Outputs",
   "noContent": "(none)",
-  "startSpeaking": "Start speaking",
-  "autoTranslateHint": "Translation appears after each sentence",
-  "readAll": "Read All",
-  "waitingRecognition": "Waiting for recognition...",
-  "waitingTranslation": "Waiting for translation...",
-  "clickToStop": "Click to stop and save",
-  "clickToStart": "Click to start translation",
+  "dropzone": {
+    "title": "Drop audio/video file here",
+    "description": "or click to browse",
+    "hint": "Supports: MP3, WAV, M4A, OGG, FLAC, WebM, MP4 (max 25MB)",
+    "dragging": "Drop file here..."
+  },
+  "file": {
+    "selected": "Selected file",
+    "remove": "Remove",
+    "transcribe": "Transcribe",
+    "newFile": "New File"
+  },
+  "status": {
+    "transcribing": "Transcribing audio...",
+    "translating": "Translating text...",
+    "done": "Done",
+    "idle": "Ready"
+  },
+  "download": {
+    "title": "Download",
+    "bilingual": "Bilingual Script",
+    "originalOnly": "Original Only",
+    "translationOnly": "Translation Only"
+  },
+  "tts": {
+    "toggle": "Text to Speech",
+    "enabled": "TTS Enabled",
+    "disabled": "TTS Disabled",
+    "test": "Test TTS",
+    "testing": "Testing...",
+    "testSuccess": "TTS test passed",
+    "generate": "Generate TTS Audio",
+    "generating": "Generating...",
+    "downloadAudio": "Download TTS Audio",
+    "playPreview": "Play Translation"
+  },
   "history": {
     "title": "History",
     "empty": "No history yet",
@@ -37,17 +53,12 @@
     "playTTS": "Read Translation",
     "delete": "Delete"
   },
-  "status": {
-    "listening": "Listening...",
-    "translating": "Translating...",
-    "idle": "Ready"
-  },
   "error": {
-    "realtimeFailed": "Real-time translation error, please retry",
-    "connectionFailed": "Connection failed, check if API is available"
-  },
-  "emptyState": {
-    "title": "Press mic to start",
-    "description": "Speak into the mic and original + translation appear together"
+    "transcriptionFailed": "Transcription failed. Please check your API settings.",
+    "translationFailed": "Translation failed. Please try again.",
+    "ttsFailed": "TTS synthesis failed.",
+    "fileTooLarge": "File is too large. Maximum size is 25MB.",
+    "unsupportedFormat": "Unsupported file format.",
+    "saveFailed": "Failed to save file."
   }
 }

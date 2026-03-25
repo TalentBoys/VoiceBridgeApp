@@ -7,7 +7,7 @@ export const DEFAULT_SETTINGS = {
     noiseGateThreshold: 0.01,
     enableTTS: false,
     ttsVoice: 'alloy',
-    ttsModel: 'tts-1' as const
+    ttsModel: 'tts-1'
   },
   translation: {
     sourceLanguage: 'en',
@@ -21,7 +21,9 @@ export const DEFAULT_SETTINGS = {
     realtimeUrl: 'ws://localhost:3000/openai/v1/realtime',
     fallbackUrl: 'http://localhost:9988/google/v1beta',
     apiKey: '',
-    fallbackApiKey: ''
+    fallbackApiKey: '',
+    ttsUrl: '',
+    ttsApiKey: ''
   },
   meeting: {
     autoSave: true,

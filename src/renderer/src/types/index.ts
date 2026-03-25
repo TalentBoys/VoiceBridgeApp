@@ -47,7 +47,7 @@ export interface AppSettings {
     noiseGateThreshold: number
     enableTTS: boolean
     ttsVoice: string
-    ttsModel: 'tts-1' | 'tts-1-hd'
+    ttsModel: string
   }
   translation: {
     sourceLanguage: string
@@ -62,6 +62,8 @@ export interface AppSettings {
     fallbackUrl: string
     apiKey: string
     fallbackApiKey: string
+    ttsUrl: string
+    ttsApiKey: string
   }
   meeting: {
     autoSave: boolean
@@ -101,7 +103,7 @@ export interface RealtimeAudioEvent {
 }
 
 // Navigation pages
-export type PageId = 'meeting' | 'learning' | 'archive' | 'settings'
+export type PageId = 'meeting' | 'transcribe' | 'archive' | 'settings'
 
 export interface NavItem {
   id: PageId

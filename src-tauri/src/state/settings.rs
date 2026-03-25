@@ -58,6 +58,10 @@ pub struct ApiSettings {
     pub api_key: String,
     #[serde(default)]
     pub fallback_api_key: String,
+    #[serde(default)]
+    pub tts_url: String,
+    #[serde(default)]
+    pub tts_api_key: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,6 +112,8 @@ impl Default for AppSettings {
                 fallback_url: "http://localhost:9988/google/v1beta".to_string(),
                 api_key: String::new(),
                 fallback_api_key: String::new(),
+                tts_url: String::new(),
+                tts_api_key: String::new(),
             },
             meeting: MeetingSettings {
                 auto_save: true,

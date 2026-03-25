@@ -190,7 +190,16 @@ export const api = {
       voice: string
       model: string
       speed?: number
+      language?: string
     }) => invoke<string>('tts_synthesize', { options }),
+
+    listSpeakers: () => invoke<{
+      builtin: string[]
+      cached: string[]
+    }>('tts_list_speakers'),
+
+    registerSpeaker: (name: string, refAudioBase64: string, refText: string) =>
+      invoke<unknown>('tts_register_speaker', { name, refAudioBase64, refText }),
   },
 
   summary: {
@@ -217,5 +226,14 @@ export const api = {
     historyDelete: (id: string) => invoke('learning_history_delete', { id }),
 
     historyClear: () => invoke('learning_history_clear'),
+
+    transcribeFile: (filePath: string, language?: string) =>
+      invoke<string>('learning_transcribe_file', { filePath, language }),
+
+    saveFile: (filePath: string, content: string, isBase64?: boolean) =>
+      invoke<void>('learning_save_file', { filePath, content, isBase64: isBase64 ?? false }),
+
+    saveWav: (filePath: string, pcmBase64: string) =>
+      invoke<void>('learning_save_wav', { filePath, pcmBase64 }),
   },
 }

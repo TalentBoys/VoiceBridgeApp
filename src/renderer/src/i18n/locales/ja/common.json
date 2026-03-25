@@ -2,7 +2,7 @@
   "appName": "VoiceBridge",
   "nav": {
     "meeting": "会議",
-    "learning": "学習",
+    "learning": "文字起こし",
     "archive": "記録",
     "settings": "設定"
   },

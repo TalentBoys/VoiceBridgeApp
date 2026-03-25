@@ -1,6 +1,6 @@
 import {
   Languages,
-  GraduationCap,
+  FileAudio,
   Archive,
   Settings,
   type LucideIcon
@@ -19,7 +19,7 @@ interface NavItemConfig {
 
 const navItems: NavItemConfig[] = [
   { id: 'meeting', labelKey: 'common.nav.meeting', icon: Languages },
-  { id: 'learning', labelKey: 'common.nav.learning', icon: GraduationCap },
+  { id: 'transcribe', labelKey: 'common.nav.learning', icon: FileAudio },
   { id: 'archive', labelKey: 'common.nav.archive', icon: Archive },
   { id: 'settings', labelKey: 'common.nav.settings', icon: Settings }
 ]

@@ -2,7 +2,7 @@
   "appName": "VoiceBridge",
   "nav": {
     "meeting": "Meeting",
-    "learning": "Learning",
+    "learning": "Transcribe",
     "archive": "Archive",
     "settings": "Settings"
   },
