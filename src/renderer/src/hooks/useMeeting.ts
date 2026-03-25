@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback } from 'react'
+import { useEffect, useRef, useCallback, useState } from 'react'
 import { useMeetingStore } from '../stores/meetingStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { v4 as uuidv4 } from 'uuid'
@@ -58,6 +58,13 @@ export function useMeeting() {
   const reconnectingRef = useRef(false)
   // Track recent transcripts for deduplication
   const recentTranscriptsRef = useRef<{ text: string; time: number }[]>([])
+  // Force all translations through Chat API fallback (skip Realtime translation)
+  const forceFallbackRef = useRef(false)
+  const [forceFallback, _setForceFallback] = useState(false)
+  const setForceFallback = useCallback((val: boolean) => {
+    forceFallbackRef.current = val
+    _setForceFallback(val)
+  }, [])
 
   const isRecording = !!currentMeeting
   const isPaused = currentMeeting?.status === 'paused'
@@ -92,6 +99,7 @@ export function useMeeting() {
   // Schedule a Chat API fallback translation for an entry
   const scheduleFallback = useCallback(
     (entryId: string, originalText: string) => {
+      const delay = forceFallbackRef.current ? 0 : TRANSLATION_FALLBACK_DELAY_MS
       const timer = setTimeout(async () => {
         fallbackTimersRef.current.delete(entryId)
 
@@ -126,7 +134,7 @@ export function useMeeting() {
         } catch (err) {
           console.error('[useMeeting] Fallback translation failed:', err)
         }
-      }, TRANSLATION_FALLBACK_DELAY_MS)
+      }, delay)
 
       fallbackTimersRef.current.set(entryId, timer)
     },
@@ -204,12 +212,14 @@ export function useMeeting() {
 
     unsubs.push(
       api.realtime.onTranslationDelta(({ text }) => {
+        if (forceFallbackRef.current) return
         appendTranslationDelta(text, lastEntryIdRef.current)
       })
     )
 
     unsubs.push(
       api.realtime.onTranslationDone(({ text }) => {
+        if (forceFallbackRef.current) return
         const entryId = lastEntryIdRef.current
         // Realtime translation arrived — cancel the fallback timer
         cancelFallbackTimer(entryId)
@@ -325,7 +335,9 @@ export function useMeeting() {
     translatingEntryId,
     audioLevel,
     duration,
+    forceFallback,
     setAudioLevel,
+    setForceFallback,
     startMeeting,
     stopMeeting,
     pauseMeeting,

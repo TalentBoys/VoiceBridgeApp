@@ -26,6 +26,7 @@ export function SettingsView() {
 
   // Toggle visibility of the API key field
   const [showApiKey, setShowApiKey] = useState(false)
+  const [showFallbackApiKey, setShowFallbackApiKey] = useState(false)
   // Toggle visibility of the system audio setup guide
   const [showSystemAudioGuide, setShowSystemAudioGuide] = useState(false)
 
@@ -130,6 +131,31 @@ export function SettingsView() {
             </div>
             <p className="text-xs text-muted-foreground mt-1">
               {t('settings.api.apiKeyDesc')}
+            </p>
+          </Field>
+          <Field label={t('settings.api.fallbackApiKey')}>
+            <div className="relative">
+              <input
+                type={showFallbackApiKey ? 'text' : 'password'}
+                value={settings.api.fallbackApiKey}
+                onChange={(e) =>
+                  updateSettings({ api: { ...settings.api, fallbackApiKey: e.target.value } })
+                }
+                className="input-field pr-10"
+                placeholder={t('settings.api.fallbackApiKeyPlaceholder')}
+              />
+              <button
+                type="button"
+                onClick={() => setShowFallbackApiKey(!showFallbackApiKey)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground transition-colors"
+                title={showFallbackApiKey ? t('settings.api.apiKeyHide') : t('settings.api.apiKeyShow')}
+              >
+                {showFallbackApiKey && <EyeOff className="w-4 h-4" />}
+                {!showFallbackApiKey && <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.api.fallbackApiKeyDesc')}
             </p>
           </Field>
         </Section>

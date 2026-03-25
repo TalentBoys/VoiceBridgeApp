@@ -22,7 +22,10 @@
     "apiKeyDesc": "可选。远程 API 端点需要密钥，本地服务无需配置。",
     "apiKeyPlaceholder": "输入 API 密钥",
     "apiKeyShow": "显示密钥",
-    "apiKeyHide": "隐藏密钥"
+    "apiKeyHide": "隐藏密钥",
+    "fallbackApiKey": "备用 API 密钥",
+    "fallbackApiKeyDesc": "备用端点的 API 密钥。留空则使用主 API 密钥。",
+    "fallbackApiKeyPlaceholder": "输入备用 API 密钥"
   },
   "translation": {
     "sourceLanguage": "源语言",

@@ -20,7 +20,8 @@ export const DEFAULT_SETTINGS = {
   api: {
     realtimeUrl: 'ws://localhost:3000/openai/v1/realtime',
     fallbackUrl: 'http://localhost:9988/google/v1beta',
-    apiKey: ''
+    apiKey: '',
+    fallbackApiKey: ''
   },
   meeting: {
     autoSave: true,

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { AlertCircle, Info, Volume2, VolumeX, Radio, ArrowRightLeft, ShieldOff } from 'lucide-react'
+import { AlertCircle, Info, Volume2, VolumeX, Radio, ArrowRightLeft, ShieldOff, Bot, MessageSquareText } from 'lucide-react'
 import { useMeeting } from '../../hooks/useMeeting'
 import { useAudioCapture } from '../../hooks/useAudioCapture'
 import { useAudioPlayback } from '../../hooks/useAudioPlayback'
@@ -25,7 +25,9 @@ export function MeetingView() {
     translatingEntryId,
     audioLevel,
     duration,
+    forceFallback,
     setAudioLevel,
+    setForceFallback,
     startMeeting,
     stopMeeting,
     pauseMeeting,
@@ -169,6 +171,20 @@ export function MeetingView() {
         >
           {enableTTS ? <Volume2 size={14} /> : <VolumeX size={14} />}
           {enableTTS ? t('meeting.ttsOn') : t('meeting.ttsOff')}
+        </button>
+
+        {/* Translation mode toggle: Realtime vs Chat API fallback */}
+        <button
+          onClick={() => setForceFallback(!forceFallback)}
+          className={cn(
+            'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs transition-colors',
+            forceFallback
+              ? 'bg-primary/10 text-primary hover:bg-primary/20'
+              : 'bg-muted text-muted-foreground hover:bg-muted/80'
+          )}
+        >
+          {forceFallback ? <MessageSquareText size={14} /> : <Bot size={14} />}
+          {forceFallback ? t('meeting.fallbackOn') : t('meeting.fallbackOff')}
         </button>
 
         {/* Noise gate slider */}

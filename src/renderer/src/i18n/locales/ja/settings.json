@@ -22,7 +22,10 @@
     "apiKeyDesc": "任意。リモートAPIエンドポイントに必要です。ローカルホストの場合は空のままにしてください。",
     "apiKeyPlaceholder": "API キーを入力",
     "apiKeyShow": "キーを表示",
-    "apiKeyHide": "キーを非表示"
+    "apiKeyHide": "キーを非表示",
+    "fallbackApiKey": "フォールバック API キー",
+    "fallbackApiKeyDesc": "フォールバックエンドポイント用APIキー。空の場合はメインAPIキーを使用。",
+    "fallbackApiKeyPlaceholder": "フォールバックAPIキーを入力"
   },
   "translation": {
     "sourceLanguage": "元言語",

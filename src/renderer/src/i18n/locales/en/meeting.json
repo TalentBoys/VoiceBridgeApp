@@ -13,6 +13,8 @@
   "subtitle": "Real-time voice translation",
   "ttsOn": "TTS On",
   "ttsOff": "TTS Off",
+  "fallbackOn": "Chat Translate",
+  "fallbackOff": "GPT Translate",
   "speakerOnly": "Speaker Only",
   "virtualDevices": "Virtual Devices",
   "allOutputs": "All Outputs",

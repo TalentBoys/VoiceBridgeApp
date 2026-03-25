@@ -32,7 +32,12 @@ pub async fn learning_translate(
 ) -> Result<String, String> {
     let (fallback_url, model, api_key) = {
         let s = settings_state.inner.lock().map_err(|e| e.to_string())?;
-        (s.api.fallback_url.clone(), s.providers.translation.clone(), s.api.api_key.clone())
+        let key = if s.api.fallback_api_key.is_empty() {
+            s.api.api_key.clone()
+        } else {
+            s.api.fallback_api_key.clone()
+        };
+        (s.api.fallback_url.clone(), s.providers.translation.clone(), key)
     };
 
     // Convert [[original, translated], ...] to Vec<(String, String)>

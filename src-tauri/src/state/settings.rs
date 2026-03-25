@@ -56,6 +56,8 @@ pub struct ApiSettings {
     pub fallback_url: String,
     #[serde(default)]
     pub api_key: String,
+    #[serde(default)]
+    pub fallback_api_key: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -105,6 +107,7 @@ impl Default for AppSettings {
                 realtime_url: "ws://localhost:3000/openai/v1/realtime".to_string(),
                 fallback_url: "http://localhost:9988/google/v1beta".to_string(),
                 api_key: String::new(),
+                fallback_api_key: String::new(),
             },
             meeting: MeetingSettings {
                 auto_save: true,

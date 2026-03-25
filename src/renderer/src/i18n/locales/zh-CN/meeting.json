@@ -13,6 +13,8 @@
   "subtitle": "实时语音翻译 · 边说边译",
   "ttsOn": "朗读已开启",
   "ttsOff": "朗读已关闭",
+  "fallbackOn": "Chat翻译",
+  "fallbackOff": "GPT翻译",
   "speakerOnly": "仅扬声器",
   "virtualDevices": "虚拟设备",
   "allOutputs": "全部输出",

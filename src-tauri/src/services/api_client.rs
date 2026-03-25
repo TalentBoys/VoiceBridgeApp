@@ -18,6 +18,13 @@ fn create_http_client(api_key: &str) -> Result<reqwest::Client, String> {
     }
 }
 
+/// Detect whether the base URL points to a Gemini-compatible endpoint.
+fn is_gemini_endpoint(base_url: &str) -> bool {
+    base_url.contains("/google/")
+}
+
+// ─── OpenAI Chat Completions structs ───
+
 #[derive(Debug, Serialize)]
 struct ChatMessage {
     role: String,
@@ -46,7 +53,59 @@ struct ChatResponse {
     choices: Vec<ChatChoice>,
 }
 
-/// Translate text via Chat Completions API.
+// ─── Gemini generateContent structs ───
+
+#[derive(Debug, Serialize)]
+struct GeminiPart {
+    text: String,
+}
+
+#[derive(Debug, Serialize)]
+struct GeminiContent {
+    role: String,
+    parts: Vec<GeminiPart>,
+}
+
+#[derive(Debug, Serialize)]
+struct GeminiSystemInstruction {
+    parts: Vec<GeminiPart>,
+}
+
+#[derive(Debug, Serialize)]
+struct GeminiGenerationConfig {
+    temperature: f32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GeminiRequest {
+    system_instruction: GeminiSystemInstruction,
+    contents: Vec<GeminiContent>,
+    generation_config: GeminiGenerationConfig,
+}
+
+#[derive(Debug, Deserialize)]
+struct GeminiResponsePart {
+    text: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct GeminiCandidateContent {
+    parts: Vec<GeminiResponsePart>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GeminiCandidate {
+    content: GeminiCandidateContent,
+}
+
+#[derive(Debug, Deserialize)]
+struct GeminiResponse {
+    candidates: Vec<GeminiCandidate>,
+}
+
+/// Translate text via Chat Completions API (OpenAI) or generateContent API (Gemini).
+/// Auto-detects format from the base_url.
 /// `context` is an optional list of (original, translated) pairs for conversation continuity.
 pub async fn translate_text(
     base_url: &str,
@@ -63,61 +122,117 @@ pub async fn translate_text(
         source_language
     };
 
-    let mut messages = vec![
-        ChatMessage {
-            role: "system".to_string(),
-            content: format!(
-                "You are a professional translator. Translate the following text from {} to {}. \
-                 Output ONLY the translation, nothing else. \
-                 Preserve technical terms, acronyms, product names, and proper nouns in their original English form \
-                 (e.g. API, SDK, Kubernetes, Sprint, CI/CD, SAP, HANA, Pull Request). \
-                 Use prior conversation context to maintain consistency in terminology and style.",
-                source_lang, target_language
-            ),
-        },
-    ];
-
-    // Append recent conversation pairs as context
-    for (orig, trans) in context {
-        messages.push(ChatMessage {
-            role: "user".to_string(),
-            content: orig.clone(),
-        });
-        messages.push(ChatMessage {
-            role: "assistant".to_string(),
-            content: trans.clone(),
-        });
-    }
-
-    // The actual text to translate
-    messages.push(ChatMessage {
-        role: "user".to_string(),
-        content: text.to_string(),
-    });
+    let system_prompt = format!(
+        "You are a professional translator. Translate the following text from {} to {}. \
+         Output ONLY the translation, nothing else. \
+         Preserve technical terms, acronyms, product names, and proper nouns in their original English form \
+         (e.g. API, SDK, Kubernetes, Sprint, CI/CD, SAP, HANA, Pull Request). \
+         Use prior conversation context to maintain consistency in terminology and style.",
+        source_lang, target_language
+    );
 
     let client = create_http_client(api_key)?;
-    let resp = client
-        .post(format!("{}/chat/completions", base_url))
-        .json(&ChatRequest {
-            model: model.to_string(),
-            messages,
-            temperature: 0.3,
-        })
-        .send()
-        .await
-        .map_err(|e| format!("Translation request failed: {}", e))?;
 
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        return Err(format!("Translation API error: {} - {}", status, body));
+    if is_gemini_endpoint(base_url) {
+        // ─── Gemini generateContent format ───
+        let mut contents: Vec<GeminiContent> = Vec::new();
+
+        // Append context pairs
+        for (orig, trans) in context {
+            contents.push(GeminiContent {
+                role: "user".to_string(),
+                parts: vec![GeminiPart { text: orig.clone() }],
+            });
+            contents.push(GeminiContent {
+                role: "model".to_string(),
+                parts: vec![GeminiPart { text: trans.clone() }],
+            });
+        }
+
+        // The actual text to translate
+        contents.push(GeminiContent {
+            role: "user".to_string(),
+            parts: vec![GeminiPart { text: text.to_string() }],
+        });
+
+        let gemini_req = GeminiRequest {
+            system_instruction: GeminiSystemInstruction {
+                parts: vec![GeminiPart { text: system_prompt }],
+            },
+            contents,
+            generation_config: GeminiGenerationConfig { temperature: 0.3 },
+        };
+
+        let url = format!("{}/models/{}:generateContent", base_url, model);
+        let resp = client
+            .post(&url)
+            .json(&gemini_req)
+            .send()
+            .await
+            .map_err(|e| format!("Translation request failed: {}", e))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(format!("Translation API error: {} - {}", status, body));
+        }
+
+        let gemini_resp: GeminiResponse = resp.json().await
+            .map_err(|e| format!("Failed to parse Gemini response: {}", e))?;
+        let translated = gemini_resp.candidates.first()
+            .and_then(|c| c.content.parts.first())
+            .map(|p| p.text.trim().to_string())
+            .unwrap_or_default();
+        Ok(translated)
+    } else {
+        // ─── OpenAI Chat Completions format ───
+        let mut messages = vec![
+            ChatMessage {
+                role: "system".to_string(),
+                content: system_prompt,
+            },
+        ];
+
+        for (orig, trans) in context {
+            messages.push(ChatMessage {
+                role: "user".to_string(),
+                content: orig.clone(),
+            });
+            messages.push(ChatMessage {
+                role: "assistant".to_string(),
+                content: trans.clone(),
+            });
+        }
+
+        messages.push(ChatMessage {
+            role: "user".to_string(),
+            content: text.to_string(),
+        });
+
+        let resp = client
+            .post(format!("{}/chat/completions", base_url))
+            .json(&ChatRequest {
+                model: model.to_string(),
+                messages,
+                temperature: 0.3,
+            })
+            .send()
+            .await
+            .map_err(|e| format!("Translation request failed: {}", e))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(format!("Translation API error: {} - {}", status, body));
+        }
+
+        let chat_resp: ChatResponse = resp.json().await
+            .map_err(|e| format!("Failed to parse response: {}", e))?;
+        let translated = chat_resp.choices.first()
+            .map(|c| c.message.content.trim().to_string())
+            .unwrap_or_default();
+        Ok(translated)
     }
-
-    let chat_resp: ChatResponse = resp.json().await.map_err(|e| format!("Failed to parse response: {}", e))?;
-    let translated = chat_resp.choices.first()
-        .map(|c| c.message.content.trim().to_string())
-        .unwrap_or_default();
-    Ok(translated)
 }
 
 /// Transcribe audio via Whisper API (multipart upload)
@@ -199,22 +314,14 @@ pub async fn tts_synthesize(
     Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
 }
 
-/// Generate meeting summary via Chat Completions API
+/// Generate meeting summary via Chat Completions API (OpenAI) or generateContent API (Gemini).
 pub async fn generate_summary(
     base_url: &str,
     api_key: &str,
     transcript_text: &str,
     model: &str,
 ) -> Result<serde_json::Value, String> {
-    let client = create_http_client(api_key)?;
-    let resp = client
-        .post(format!("{}/chat/completions", base_url))
-        .json(&ChatRequest {
-            model: model.to_string(),
-            messages: vec![
-                ChatMessage {
-                    role: "system".to_string(),
-                    content: r#"You are a meeting assistant. Analyze the following bilingual meeting transcript and provide a structured summary in BOTH English and Chinese.
+    let system_prompt = r#"You are a meeting assistant. Analyze the following bilingual meeting transcript and provide a structured summary in BOTH English and Chinese.
 
 You MUST respond with ONLY a valid JSON object (no markdown fences, no extra text) containing these fields:
 
@@ -228,29 +335,77 @@ Chinese version (keep English technical terms, proper nouns, and abbreviations a
 - "actionItemsZh": array of action items in Chinese (strings)
 - "fullSummaryZh": a comprehensive markdown summary in Chinese
 
-Be thorough and professional. In the Chinese version, preserve all English technical terms (e.g. API, SDK, Sprint, PR, CI/CD, Kubernetes), product names, and abbreviations — do not translate them."#.to_string(),
-                },
-                ChatMessage {
-                    role: "user".to_string(),
-                    content: transcript_text.to_string(),
-                },
-            ],
-            temperature: 0.3,
-        })
-        .send()
-        .await
-        .map_err(|e| format!("Summary request failed: {}", e))?;
+Be thorough and professional. In the Chinese version, preserve all English technical terms (e.g. API, SDK, Sprint, PR, CI/CD, Kubernetes), product names, and abbreviations — do not translate them."#;
 
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        return Err(format!("Summary API error: {} - {}", status, body));
-    }
+    let client = create_http_client(api_key)?;
 
-    let chat_resp: ChatResponse = resp.json().await.map_err(|e| format!("Failed to parse summary response: {}", e))?;
-    let mut content = chat_resp.choices.first()
-        .map(|c| c.message.content.trim().to_string())
-        .unwrap_or_else(|| "{}".to_string());
+    let mut content = if is_gemini_endpoint(base_url) {
+        // ─── Gemini generateContent format ───
+        let gemini_req = GeminiRequest {
+            system_instruction: GeminiSystemInstruction {
+                parts: vec![GeminiPart { text: system_prompt.to_string() }],
+            },
+            contents: vec![GeminiContent {
+                role: "user".to_string(),
+                parts: vec![GeminiPart { text: transcript_text.to_string() }],
+            }],
+            generation_config: GeminiGenerationConfig { temperature: 0.3 },
+        };
+
+        let url = format!("{}/models/{}:generateContent", base_url, model);
+        let resp = client
+            .post(&url)
+            .json(&gemini_req)
+            .send()
+            .await
+            .map_err(|e| format!("Summary request failed: {}", e))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(format!("Summary API error: {} - {}", status, body));
+        }
+
+        let gemini_resp: GeminiResponse = resp.json().await
+            .map_err(|e| format!("Failed to parse Gemini summary response: {}", e))?;
+        gemini_resp.candidates.first()
+            .and_then(|c| c.content.parts.first())
+            .map(|p| p.text.trim().to_string())
+            .unwrap_or_else(|| "{}".to_string())
+    } else {
+        // ─── OpenAI Chat Completions format ───
+        let resp = client
+            .post(format!("{}/chat/completions", base_url))
+            .json(&ChatRequest {
+                model: model.to_string(),
+                messages: vec![
+                    ChatMessage {
+                        role: "system".to_string(),
+                        content: system_prompt.to_string(),
+                    },
+                    ChatMessage {
+                        role: "user".to_string(),
+                        content: transcript_text.to_string(),
+                    },
+                ],
+                temperature: 0.3,
+            })
+            .send()
+            .await
+            .map_err(|e| format!("Summary request failed: {}", e))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(format!("Summary API error: {} - {}", status, body));
+        }
+
+        let chat_resp: ChatResponse = resp.json().await
+            .map_err(|e| format!("Failed to parse summary response: {}", e))?;
+        chat_resp.choices.first()
+            .map(|c| c.message.content.trim().to_string())
+            .unwrap_or_else(|| "{}".to_string())
+    };
 
     // Strip markdown code fences if present
     if content.starts_with("```") {

@@ -22,7 +22,10 @@
     "apiKeyDesc": "Optional. Required for remote API endpoints. Leave empty for localhost.",
     "apiKeyPlaceholder": "Enter API key",
     "apiKeyShow": "Show key",
-    "apiKeyHide": "Hide key"
+    "apiKeyHide": "Hide key",
+    "fallbackApiKey": "Fallback API Key",
+    "fallbackApiKeyDesc": "API key for fallback endpoint. Leave empty to use the main API key.",
+    "fallbackApiKeyPlaceholder": "Enter fallback API key"
   },
   "translation": {
     "sourceLanguage": "Source Language",

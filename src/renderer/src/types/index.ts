@@ -61,6 +61,7 @@ export interface AppSettings {
     realtimeUrl: string
     fallbackUrl: string
     apiKey: string
+    fallbackApiKey: string
   }
   meeting: {
     autoSave: boolean
