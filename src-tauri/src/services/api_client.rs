@@ -115,6 +115,7 @@ pub async fn translate_text(
     target_language: &str,
     model: &str,
     context: &[(String, String)],
+    custom_prompt: &str,
 ) -> Result<String, String> {
     let source_lang = if source_language == "auto" {
         "the source language"
@@ -122,14 +123,20 @@ pub async fn translate_text(
         source_language
     };
 
-    let system_prompt = format!(
-        "You are a professional translator. Translate the following text from {} to {}. \
-         Output ONLY the translation, nothing else. \
-         Preserve technical terms, acronyms, product names, and proper nouns in their original English form \
-         (e.g. API, SDK, Kubernetes, Sprint, CI/CD, SAP, HANA, Pull Request). \
-         Use prior conversation context to maintain consistency in terminology and style.",
-        source_lang, target_language
-    );
+    let system_prompt = if custom_prompt.is_empty() {
+        format!(
+            "You are a professional translator. Translate the following text from {} to {}. \
+             Output ONLY the translation, nothing else. \
+             Preserve technical terms, acronyms, product names, and proper nouns in their original English form \
+             (e.g. API, SDK, Kubernetes, Sprint, CI/CD, SAP, HANA, Pull Request). \
+             Use prior conversation context to maintain consistency in terminology and style.",
+            source_lang, target_language
+        )
+    } else {
+        custom_prompt
+            .replace("{source}", source_lang)
+            .replace("{target}", target_language)
+    };
 
     let client = create_http_client(api_key)?;
 

@@ -37,7 +37,12 @@
     "sourceLanguage": "Source Language",
     "targetLanguage": "Target Language",
     "fallbackModel": "Fallback Translation Model",
-    "fallbackModelDesc": "Chat API model used when real-time translation times out"
+    "fallbackModelDesc": "Chat API model used when real-time translation times out",
+    "realtimePrompt": "Realtime Translation Prompt",
+    "realtimePromptDesc": "System prompt for GPT Realtime session. Use {source} and {target} as language placeholders. Leave empty for default.",
+    "fallbackPrompt": "Fallback Translation Prompt",
+    "fallbackPromptDesc": "System prompt for fallback Chat API translation. Use {source} and {target} as language placeholders. Leave empty for default.",
+    "resetPrompt": "Reset to Default"
   },
   "audio": {
     "inputDevice": "Input Device",
@@ -47,6 +52,10 @@
     "sampleRateDesc": "Audio sample rate (Hz)",
     "noiseGate": "Noise Gate Threshold",
     "noiseGateDesc": "Audio below this level is ignored. Increase to filter background noise; set to 0 to disable.",
+    "silenceDuration": "Silence Duration for Segmentation",
+    "silenceDurationDesc": "How long a pause (in ms) before the API splits into a new segment. Lower = more frequent splits, good for fast speech. Requires reconnect.",
+    "vadThreshold": "Voice Detection Sensitivity",
+    "vadThresholdDesc": "VAD sensitivity threshold. Lower = more sensitive (detects speech easier), higher = fewer false triggers. Requires reconnect.",
     "virtualDeviceTip": "Virtual Device",
     "noDevice": "No device available",
     "autoSelect": "Auto Select",

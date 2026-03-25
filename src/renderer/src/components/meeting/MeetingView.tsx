@@ -36,6 +36,10 @@ export function MeetingView() {
 
   // Track which entries have already been sent to TTS to avoid duplicates
   const ttsSentRef = useRef<Set<string>>(new Set())
+  // Promise chain to ensure TTS audio plays in order even when requests resolve out of order
+  const ttsPlayChainRef = useRef<Promise<void>>(Promise.resolve())
+  // Incremented on stop/start to cancel stale TTS chains
+  const ttsGenerationRef = useRef(0)
 
   const isRecording = !!currentMeeting
   const isPaused = currentMeeting?.status === 'paused'
@@ -85,9 +89,11 @@ export function MeetingView() {
   }, [isPaused, setCaptureMuted])
 
   // TTS playback with optional mirror output
-  const { playChunk, stop: stopPlayback, setMirrorDevice } = useAudioPlayback(24000)
+  const { playChunk, playChunkAsync, stop: stopPlayback, setMirrorDevice } = useAudioPlayback(24000)
   const playChunkRef = useRef(playChunk)
   playChunkRef.current = playChunk
+  const playChunkAsyncRef = useRef(playChunkAsync)
+  playChunkAsyncRef.current = playChunkAsync
 
   // Sync mirror device selection
   useEffect(() => {
@@ -108,27 +114,37 @@ export function MeetingView() {
     }
   }, [stopPlayback])
 
-  // Call external TTS server for each finalized translation
+  // Call external TTS server for each finalized translation.
+  // Requests fire in parallel, but playback is sequenced via a Promise chain.
   useEffect(() => {
     if (!enableTTS || !isRecording) return
+
+    const gen = ttsGenerationRef.current
 
     for (const entry of entries) {
       if (!entry.translatedText || ttsSentRef.current.has(entry.id)) continue
       ttsSentRef.current.add(entry.id)
 
       const lang = SUPPORTED_LANGUAGES.find((l) => l.code === targetLang)?.englishName || targetLang
-      api.tts.synthesize({
+      // Fire request immediately (parallel with other in-flight requests)
+      const audioPromise = api.tts.synthesize({
         text: entry.translatedText,
         voice: settings.audio.ttsVoice,
         model: settings.audio.ttsModel,
         language: lang
-      }).then((base64Audio) => {
-        if (enableTTSRef.current) {
-          playChunkRef.current(base64Audio)
-        }
-      }).catch((err) => {
-        console.error('[MeetingView] TTS synthesis failed:', err)
       })
+
+      // Chain playback: wait for previous audio to finish, then play this one
+      ttsPlayChainRef.current = ttsPlayChainRef.current
+        .then(() => audioPromise)
+        .then((base64Audio) => {
+          // Abort if meeting ended or TTS toggled off since this was queued
+          if (ttsGenerationRef.current !== gen || !enableTTSRef.current) return
+          return playChunkAsyncRef.current(base64Audio)
+        })
+        .catch((err) => {
+          console.error('[MeetingView] TTS synthesis failed:', err)
+        })
     }
   }, [entries, enableTTS, isRecording, targetLang, settings.audio.ttsVoice, settings.audio.ttsModel])
 
@@ -321,9 +337,15 @@ export function MeetingView() {
         duration={duration}
         onStart={() => {
           ttsSentRef.current.clear()
+          ttsPlayChainRef.current = Promise.resolve()
+          ttsGenerationRef.current++
           startMeeting({ sourceLanguage: sourceLang, targetLanguage: targetLang })
         }}
-        onStop={stopMeeting}
+        onStop={() => {
+          ttsGenerationRef.current++
+          stopPlayback()
+          stopMeeting()
+        }}
         onPause={pauseMeeting}
         onResume={resumeMeeting}
       />

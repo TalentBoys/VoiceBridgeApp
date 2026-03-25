@@ -159,7 +159,9 @@ export function useMeeting() {
               sourceLanguage: sourceLangRef.current,
               targetLanguage: targetLangRef.current,
               enableTTS: settings.audio.enableTTS,
-              ttsVoice: settings.audio.ttsVoice
+              ttsVoice: settings.audio.ttsVoice,
+              silenceDurationMs: settings.audio.silenceDurationMs,
+              vadThreshold: settings.audio.vadThreshold
             }).then(() => {
               console.log('[useMeeting] Auto-reconnect succeeded')
             }).catch((err) => {
@@ -274,7 +276,10 @@ export function useMeeting() {
       sourceLanguage: srcLang,
       targetLanguage: tgtLang,
       enableTTS: settings.audio.enableTTS,
-      ttsVoice: settings.audio.ttsVoice
+      ttsVoice: settings.audio.ttsVoice,
+      silenceDurationMs: settings.audio.silenceDurationMs,
+      vadThreshold: settings.audio.vadThreshold,
+      realtimePrompt: settings.translation.realtimePrompt
     })
   }, [settings, clearEntries, setCurrentMeeting])
 
@@ -321,7 +326,9 @@ export function useMeeting() {
           sourceLanguage: sourceLangRef.current,
           targetLanguage: targetLangRef.current,
           enableTTS: settings.audio.enableTTS,
-          ttsVoice: settings.audio.ttsVoice
+          ttsVoice: settings.audio.ttsVoice,
+          silenceDurationMs: settings.audio.silenceDurationMs,
+          vadThreshold: settings.audio.vadThreshold
         })
       }
     }

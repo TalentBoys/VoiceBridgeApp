@@ -37,7 +37,12 @@
     "sourceLanguage": "源语言",
     "targetLanguage": "目标语言",
     "fallbackModel": "备用翻译模型",
-    "fallbackModelDesc": "当实时翻译超时时使用的 Chat API 模型"
+    "fallbackModelDesc": "当实时翻译超时时使用的 Chat API 模型",
+    "realtimePrompt": "实时翻译提示词",
+    "realtimePromptDesc": "GPT Realtime 会话的系统提示词。使用 {source} 和 {target} 作为语言占位符。留空则使用默认提示词。",
+    "fallbackPrompt": "备用翻译提示词",
+    "fallbackPromptDesc": "备用 Chat API 翻译的系统提示词。使用 {source} 和 {target} 作为语言占位符。留空则使用默认提示词。",
+    "resetPrompt": "恢复默认"
   },
   "audio": {
     "inputDevice": "输入设备",
@@ -47,6 +52,10 @@
     "sampleRateDesc": "音频采样率（Hz）",
     "noiseGate": "降噪阈值",
     "noiseGateDesc": "低于此值的音频将被忽略。增大可过滤背景噪音，设为 0 则禁用。",
+    "silenceDuration": "断句静音时长",
+    "silenceDurationDesc": "检测到多长时间的静音后自动断句。越短断句越频繁，适合语速快的场景。需重新连接生效。",
+    "vadThreshold": "语音检测灵敏度",
+    "vadThresholdDesc": "VAD 灵敏度阈值。越低越敏感（更容易检测到说话），越高越不容易误触发。需重新连接生效。",
     "virtualDeviceTip": "虚拟设备",
     "noDevice": "无可用设备",
     "autoSelect": "自动选择",

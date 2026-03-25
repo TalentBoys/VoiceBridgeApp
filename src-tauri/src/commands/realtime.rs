@@ -19,6 +19,9 @@ pub async fn realtime_connect(
     let target_language = config.get("targetLanguage").and_then(|v| v.as_str()).unwrap_or("zh").to_string();
     let enable_tts = config.get("enableTTS").and_then(|v| v.as_bool()).unwrap_or(false);
     let tts_voice = config.get("ttsVoice").and_then(|v| v.as_str()).unwrap_or("alloy").to_string();
+    let silence_duration_ms = config.get("silenceDurationMs").and_then(|v| v.as_u64()).unwrap_or(300) as u32;
+    let vad_threshold = config.get("vadThreshold").and_then(|v| v.as_f64()).unwrap_or(0.5) as f32;
+    let custom_prompt = config.get("realtimePrompt").and_then(|v| v.as_str()).unwrap_or("").to_string();
 
     crate::services::realtime::connect(
         realtime_state.cloned(),
@@ -29,6 +32,9 @@ pub async fn realtime_connect(
         &target_language,
         enable_tts,
         &tts_voice,
+        silence_duration_ms,
+        vad_threshold,
+        &custom_prompt,
     ).await
 }
 

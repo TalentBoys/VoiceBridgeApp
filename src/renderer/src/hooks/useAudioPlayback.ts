@@ -32,14 +32,14 @@ function scheduleBuffer(
   ctx: AudioContext,
   buffer: AudioBuffer,
   nextStartTime: number
-): number {
+): { endTime: number; source: AudioBufferSourceNode } {
   const source = ctx.createBufferSource()
   source.buffer = buffer
   const now = ctx.currentTime
   const startTime = Math.max(now, nextStartTime)
   source.connect(ctx.destination)
   source.start(startTime)
-  return startTime + buffer.duration
+  return { endTime: startTime + buffer.duration, source }
 }
 
 // Hook to play PCM16 audio from base64 data with optional dual output
@@ -114,17 +114,46 @@ export function useAudioPlayback(sampleRateOrOpts: number | AudioPlaybackOptions
 
       // Play on primary (speakers)
       const primaryCtx = getPrimaryContext()
-      primaryNextTimeRef.current = scheduleBuffer(primaryCtx, buffer, primaryNextTimeRef.current)
+      const { endTime } = scheduleBuffer(primaryCtx, buffer, primaryNextTimeRef.current)
+      primaryNextTimeRef.current = endTime
 
       // Play on mirror device (if set)
       const mirrorId = mirrorDeviceIdRef.current
       if (mirrorId) {
         getMirrorContext(mirrorId).then((mirrorCtx) => {
           if (mirrorCtx) {
-            mirrorNextTimeRef.current = scheduleBuffer(mirrorCtx, buffer, mirrorNextTimeRef.current)
+            const { endTime: mirrorEnd } = scheduleBuffer(mirrorCtx, buffer, mirrorNextTimeRef.current)
+            mirrorNextTimeRef.current = mirrorEnd
           }
         })
       }
+    },
+    [getPrimaryContext, getMirrorContext, sampleRate]
+  )
+
+  // Like playChunk, but returns a Promise that resolves when the audio finishes playing.
+  // Used by meeting TTS to ensure sentences play in order.
+  const playChunkAsync = useCallback(
+    (base64Audio: string): Promise<void> => {
+      const buffer = decodeBase64PCM(base64Audio, sampleRate)
+
+      const primaryCtx = getPrimaryContext()
+      const { endTime, source } = scheduleBuffer(primaryCtx, buffer, primaryNextTimeRef.current)
+      primaryNextTimeRef.current = endTime
+
+      const mirrorId = mirrorDeviceIdRef.current
+      if (mirrorId) {
+        getMirrorContext(mirrorId).then((mirrorCtx) => {
+          if (mirrorCtx) {
+            const { endTime: mirrorEnd } = scheduleBuffer(mirrorCtx, buffer, mirrorNextTimeRef.current)
+            mirrorNextTimeRef.current = mirrorEnd
+          }
+        })
+      }
+
+      return new Promise<void>((resolve) => {
+        source.onended = () => resolve()
+      })
     },
     [getPrimaryContext, getMirrorContext, sampleRate]
   )
@@ -143,5 +172,5 @@ export function useAudioPlayback(sampleRateOrOpts: number | AudioPlaybackOptions
     mirrorNextTimeRef.current = 0
   }, [])
 
-  return { playChunk, stop, setMirrorDevice }
+  return { playChunk, playChunkAsync, stop, setMirrorDevice }
 }

@@ -22,6 +22,12 @@ pub struct AudioSettings {
     pub sample_rate: u32,
     #[serde(default = "default_noise_gate_threshold")]
     pub noise_gate_threshold: f32,
+    /// Server VAD silence duration in ms. Lower = shorter segments.
+    #[serde(default = "default_silence_duration_ms")]
+    pub silence_duration_ms: u32,
+    /// Server VAD activation threshold (0.0–1.0). Lower = more sensitive.
+    #[serde(default = "default_vad_threshold")]
+    pub vad_threshold: f32,
     pub enable_tts: bool,
     pub tts_voice: String,
     pub tts_model: String,
@@ -32,6 +38,12 @@ pub struct AudioSettings {
 pub struct TranslationSettings {
     pub source_language: String,
     pub target_language: String,
+    /// Custom prompt for GPT Realtime session. Empty = use default.
+    #[serde(default)]
+    pub realtime_prompt: String,
+    /// Custom prompt for fallback Chat translation. Empty = use default.
+    #[serde(default)]
+    pub fallback_prompt: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,6 +55,14 @@ pub struct ProviderSettings {
 
 fn default_noise_gate_threshold() -> f32 {
     0.01
+}
+
+fn default_silence_duration_ms() -> u32 {
+    500
+}
+
+fn default_vad_threshold() -> f32 {
+    0.5
 }
 
 fn default_translation_model() -> String {
@@ -95,6 +115,8 @@ impl Default for AppSettings {
                 input_device_id: String::new(),
                 sample_rate: 24000,
                 noise_gate_threshold: default_noise_gate_threshold(),
+                silence_duration_ms: default_silence_duration_ms(),
+                vad_threshold: default_vad_threshold(),
                 enable_tts: false,
                 tts_voice: "alloy".to_string(),
                 tts_model: "tts-1".to_string(),
@@ -102,6 +124,8 @@ impl Default for AppSettings {
             translation: TranslationSettings {
                 source_language: "en".to_string(),
                 target_language: "zh".to_string(),
+                realtime_prompt: String::new(),
+                fallback_prompt: String::new(),
             },
             providers: ProviderSettings {
                 summary: "claude-sonnet-4-6".to_string(),

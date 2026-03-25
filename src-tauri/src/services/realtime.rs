@@ -55,6 +55,9 @@ pub async fn connect(
     target_language: &str,
     enable_tts: bool,
     tts_voice: &str,
+    silence_duration_ms: u32,
+    vad_threshold: f32,
+    custom_prompt: &str,
 ) -> Result<bool, String> {
     // Disconnect existing session
     disconnect(realtime_state.clone()).await.ok();
@@ -86,18 +89,24 @@ pub async fn connect(
     // Send session.update
     let source_name = language_display_name(source_language);
     let target_name = language_display_name(target_language);
-    let instructions = format!(
-        "You are a real-time speech translator.\n\
-         Your ONLY job is to translate spoken {} into {}.\n\
-         Rules:\n\
-         - Output ONLY the {} translation, nothing else.\n\
-         - Do NOT repeat or echo the original {} speech.\n\
-         - Do NOT add explanations, notes, or commentary.\n\
-         - Preserve technical terms, acronyms, product names, and proper nouns in their original English form \
-           (e.g. API, SDK, Kubernetes, Sprint, CI/CD, SAP, HANA, Pull Request).\n\
-         - Be natural, accurate, and concise.",
-        source_name, target_name, target_name, source_name
-    );
+    let instructions = if custom_prompt.is_empty() {
+        format!(
+            "You are a real-time speech translator.\n\
+             Your ONLY job is to translate spoken {} into {}.\n\
+             Rules:\n\
+             - Output ONLY the {} translation, nothing else.\n\
+             - Do NOT repeat or echo the original {} speech.\n\
+             - Do NOT add explanations, notes, or commentary.\n\
+             - Preserve technical terms, acronyms, product names, and proper nouns in their original English form \
+               (e.g. API, SDK, Kubernetes, Sprint, CI/CD, SAP, HANA, Pull Request).\n\
+             - Be natural, accurate, and concise.",
+            source_name, target_name, target_name, source_name
+        )
+    } else {
+        custom_prompt
+            .replace("{source}", source_name)
+            .replace("{target}", target_name)
+    };
 
     // Build transcription config; pin language when user specified one (not "auto")
     let mut transcription = serde_json::json!({ "model": "whisper-1" });
@@ -110,7 +119,13 @@ pub async fn connect(
         "instructions": instructions,
         "audio": {
             "input": {
-                "transcription": transcription
+                "transcription": transcription,
+                "turn_detection": {
+                    "type": "server_vad",
+                    "threshold": vad_threshold,
+                    "silence_duration_ms": silence_duration_ms,
+                    "prefix_padding_ms": 300
+                }
             }
         }
     });
@@ -138,7 +153,7 @@ pub async fn connect(
         .await
         .map_err(|e| format!("Failed to send session.update: {}", e))?;
 
-    log::info!("WebSocket connected, session.update sent (TTS: {}), waiting for session.created...", enable_tts);
+    log::info!("WebSocket connected, session.update sent (TTS: {}): {}", enable_tts, serde_json::to_string(&session_update).unwrap_or_default());
 
     // Spawn reader task
     let app_clone = app.clone();

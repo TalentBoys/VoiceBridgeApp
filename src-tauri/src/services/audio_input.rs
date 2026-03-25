@@ -121,16 +121,13 @@ pub fn start(
                                 }).sum();
                                 (sum / accum.len() as f64).sqrt() as f32
                             };
+                            // Noise gate: report zero level to UI when below threshold
+                            let display_level = if rms < noise_gate_threshold { 0.0 } else { rms };
                             app.emit("native-capture:audio-level",
-                                serde_json::json!({ "level": rms })).ok();
+                                serde_json::json!({ "level": display_level })).ok();
 
-                            // Noise gate: skip sending audio below threshold
-                            if rms < noise_gate_threshold {
-                                accum.clear();
-                                continue;
-                            }
-
-                            // Encode to base64 and send
+                            // Always send audio (including silence) so server VAD
+                            // can detect speech boundaries and recorder captures gaps
                             let bytes: Vec<u8> = accum
                                 .iter()
                                 .flat_map(|s| s.to_le_bytes())

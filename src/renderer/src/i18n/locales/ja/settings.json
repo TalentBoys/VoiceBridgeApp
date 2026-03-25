@@ -37,7 +37,12 @@
     "sourceLanguage": "元言語",
     "targetLanguage": "対象言語",
     "fallbackModel": "フォールバック翻訳モデル",
-    "fallbackModelDesc": "リアルタイム翻訳タイムアウト時に使用するChat APIモデル"
+    "fallbackModelDesc": "リアルタイム翻訳タイムアウト時に使用するChat APIモデル",
+    "realtimePrompt": "リアルタイム翻訳プロンプト",
+    "realtimePromptDesc": "GPT Realtimeセッションのシステムプロンプト。{source}と{target}を言語プレースホルダーとして使用。空欄でデフォルトを使用。",
+    "fallbackPrompt": "フォールバック翻訳プロンプト",
+    "fallbackPromptDesc": "フォールバックChat API翻訳のシステムプロンプト。{source}と{target}を言語プレースホルダーとして使用。空欄でデフォルトを使用。",
+    "resetPrompt": "デフォルトに戻す"
   },
   "audio": {
     "inputDevice": "入力デバイス",
@@ -47,6 +52,10 @@
     "sampleRateDesc": "オーディオサンプルレート（Hz）",
     "noiseGate": "ノイズゲート閾値",
     "noiseGateDesc": "この値以下の音声は無視されます。背景ノイズを除去するには値を上げ、0 で無効化。",
+    "silenceDuration": "区切り無音時間",
+    "silenceDurationDesc": "無音がこの時間続くと自動的に区切られます。短いほど区切りが頻繁になり、早口の場合に適しています。再接続後に有効。",
+    "vadThreshold": "音声検出感度",
+    "vadThresholdDesc": "VAD 感度しきい値。低いほど敏感（発話を検出しやすい）、高いほど誤検出が少なくなります。再接続後に有効。",
     "virtualDeviceTip": "仮想デバイス",
     "noDevice": "利用可能なデバイスなし",
     "autoSelect": "自動選択",

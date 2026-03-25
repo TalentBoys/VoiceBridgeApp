@@ -45,6 +45,8 @@ export interface AppSettings {
     inputDeviceId: string
     sampleRate: number
     noiseGateThreshold: number
+    silenceDurationMs: number
+    vadThreshold: number
     enableTTS: boolean
     ttsVoice: string
     ttsModel: string
@@ -52,6 +54,8 @@ export interface AppSettings {
   translation: {
     sourceLanguage: string
     targetLanguage: string
+    realtimePrompt: string
+    fallbackPrompt: string
   }
   providers: {
     summary: string

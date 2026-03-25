@@ -5,13 +5,17 @@ export const DEFAULT_SETTINGS = {
     inputDeviceId: '',
     sampleRate: 24000,
     noiseGateThreshold: 0.01,
+    silenceDurationMs: 500,
+    vadThreshold: 0.5,
     enableTTS: false,
     ttsVoice: 'alloy',
     ttsModel: 'tts-1'
   },
   translation: {
     sourceLanguage: 'en',
-    targetLanguage: 'zh'
+    targetLanguage: 'zh',
+    realtimePrompt: '',
+    fallbackPrompt: ''
   },
   providers: {
     summary: 'claude-sonnet-4-6',
@@ -76,3 +80,17 @@ export const API_ENDPOINTS = {
   transcriptions: '/v1/audio/transcriptions',
   speech: '/v1/audio/speech'
 }
+
+// Default prompt templates — {source} and {target} are replaced with language names
+export const DEFAULT_REALTIME_PROMPT =
+  `You are a real-time speech translator.
+Your ONLY job is to translate spoken {source} into {target}.
+Rules:
+- Output ONLY the {target} translation, nothing else.
+- Do NOT repeat or echo the original {source} speech.
+- Do NOT add explanations, notes, or commentary.
+- Preserve technical terms, acronyms, product names, and proper nouns in their original English form (e.g. API, SDK, Kubernetes, Sprint, CI/CD, SAP, HANA, Pull Request).
+- Be natural, accurate, and concise.`
+
+export const DEFAULT_FALLBACK_PROMPT =
+  `You are a professional translator. Translate the following text from {source} to {target}. Output ONLY the translation, nothing else. Preserve technical terms, acronyms, product names, and proper nouns in their original English form (e.g. API, SDK, Kubernetes, Sprint, CI/CD, SAP, HANA, Pull Request). Use prior conversation context to maintain consistency in terminology and style.`

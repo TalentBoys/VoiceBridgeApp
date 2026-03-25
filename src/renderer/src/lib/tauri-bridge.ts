@@ -86,6 +86,9 @@ export const api = {
       targetLanguage: string
       enableTTS: boolean
       ttsVoice: string
+      silenceDurationMs: number
+      vadThreshold: number
+      realtimePrompt?: string
     }) => invoke('realtime_connect', { config }),
 
     disconnect: () => invoke('realtime_disconnect'),

@@ -31,14 +31,14 @@ pub async fn learning_translate(
     context: Option<Vec<Vec<String>>>,
     settings_state: State<'_, SettingsState>,
 ) -> Result<String, String> {
-    let (fallback_url, model, api_key) = {
+    let (fallback_url, model, api_key, fallback_prompt) = {
         let s = settings_state.inner.lock().map_err(|e| e.to_string())?;
         let key = if s.api.fallback_api_key.is_empty() {
             s.api.api_key.clone()
         } else {
             s.api.fallback_api_key.clone()
         };
-        (s.api.fallback_url.clone(), s.providers.translation.clone(), key)
+        (s.api.fallback_url.clone(), s.providers.translation.clone(), key, s.translation.fallback_prompt.clone())
     };
 
     // Convert [[original, translated], ...] to Vec<(String, String)>
@@ -54,7 +54,7 @@ pub async fn learning_translate(
         })
         .collect();
 
-    api_client::translate_text(&fallback_url, &api_key, &text, &source_language, &target_language, &model, &ctx).await
+    api_client::translate_text(&fallback_url, &api_key, &text, &source_language, &target_language, &model, &ctx, &fallback_prompt).await
 }
 
 #[tauri::command]

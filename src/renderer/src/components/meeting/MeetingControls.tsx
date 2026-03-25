@@ -41,7 +41,7 @@ export function MeetingControls({
         {/* Left: Status and audio level */}
         <div className="flex items-center gap-4">
           <StatusBadge
-            status={isRecording ? (isPaused ? 'paused' : 'recording') : sessionState}
+            status={isRecording ? (sessionState !== 'connected' ? sessionState : (isPaused ? 'paused' : 'recording')) : sessionState}
           />
           {isRecording && <AudioLevelMeter level={audioLevel} bars={15} threshold={noiseGateThreshold} />}
           {isRecording && (

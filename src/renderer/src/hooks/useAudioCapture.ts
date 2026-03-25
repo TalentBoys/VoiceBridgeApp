@@ -236,14 +236,13 @@ export function useAudioCapture({
           }
           // Skip sending when muted (TTS playing — prevents echo loop)
           if (!mutedRef.current) {
-            // Silence gate: skip sending audio below threshold
-            // to prevent Whisper hallucinations on silence
-            if (level > noiseGateThresholdRef.current) {
-              api.realtime.sendAudioChunk(base64)
-            }
+            // Always send audio (including silence) so server VAD can
+            // detect speech boundaries and recorder captures gaps
+            api.realtime.sendAudioChunk(base64)
           }
-          // Update audio level (once per merged chunk)
-          onAudioLevel(level)
+          // Noise gate only affects UI level display
+          const displayLevel = level > noiseGateThresholdRef.current ? level : 0
+          onAudioLevel(displayLevel)
         }
       }
 

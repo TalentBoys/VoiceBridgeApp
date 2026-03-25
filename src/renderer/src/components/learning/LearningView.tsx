@@ -221,7 +221,9 @@ export function LearningView() {
         sourceLanguage: sourceLang,
         targetLanguage: targetLang,
         enableTTS: enableTTS,
-        ttsVoice: settings.audio.ttsVoice
+        ttsVoice: settings.audio.ttsVoice,
+        silenceDurationMs: settings.audio.silenceDurationMs,
+        vadThreshold: settings.audio.vadThreshold
       })
     } catch (err) {
       console.error('Failed to start:', err)

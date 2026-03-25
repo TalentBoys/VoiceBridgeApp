@@ -9,7 +9,9 @@ import {
   SUPPORTED_LANGUAGES,
   SUMMARY_MODELS,
   TRANSLATION_MODELS,
-  TTS_VOICES
+  TTS_VOICES,
+  DEFAULT_REALTIME_PROMPT,
+  DEFAULT_FALLBACK_PROMPT
 } from '../../lib/constants'
 
 // Language options for the display language selector
@@ -390,6 +392,60 @@ export function SettingsView() {
               {t('settings.translation.fallbackModelDesc')}
             </p>
           </Field>
+          <Field label={t('settings.translation.realtimePrompt')}>
+            <textarea
+              value={settings.translation.realtimePrompt}
+              onChange={(e) =>
+                updateSettings({
+                  translation: { ...settings.translation, realtimePrompt: e.target.value }
+                })
+              }
+              className="input-field min-h-[120px] resize-y font-mono text-xs"
+              placeholder={DEFAULT_REALTIME_PROMPT}
+              rows={5}
+            />
+            <div className="flex items-center justify-between mt-1">
+              <p className="text-xs text-muted-foreground">
+                {t('settings.translation.realtimePromptDesc')}
+              </p>
+              {settings.translation.realtimePrompt && (
+                <button
+                  type="button"
+                  onClick={() => updateSettings({ translation: { ...settings.translation, realtimePrompt: '' } })}
+                  className="text-xs text-blue-500 hover:text-blue-600 hover:underline shrink-0 ml-2"
+                >
+                  {t('settings.translation.resetPrompt')}
+                </button>
+              )}
+            </div>
+          </Field>
+          <Field label={t('settings.translation.fallbackPrompt')}>
+            <textarea
+              value={settings.translation.fallbackPrompt}
+              onChange={(e) =>
+                updateSettings({
+                  translation: { ...settings.translation, fallbackPrompt: e.target.value }
+                })
+              }
+              className="input-field min-h-[100px] resize-y font-mono text-xs"
+              placeholder={DEFAULT_FALLBACK_PROMPT}
+              rows={4}
+            />
+            <div className="flex items-center justify-between mt-1">
+              <p className="text-xs text-muted-foreground">
+                {t('settings.translation.fallbackPromptDesc')}
+              </p>
+              {settings.translation.fallbackPrompt && (
+                <button
+                  type="button"
+                  onClick={() => updateSettings({ translation: { ...settings.translation, fallbackPrompt: '' } })}
+                  className="text-xs text-blue-500 hover:text-blue-600 hover:underline shrink-0 ml-2"
+                >
+                  {t('settings.translation.resetPrompt')}
+                </button>
+              )}
+            </div>
+          </Field>
         </Section>
 
         {/* Audio Settings */}
@@ -553,6 +609,52 @@ export function SettingsView() {
             </div>
             <p className="text-xs text-muted-foreground mt-1">
               {t('settings.audio.noiseGateDesc')}
+            </p>
+          </Field>
+          <Field label={t('settings.audio.silenceDuration')}>
+            <div className="flex items-center gap-3">
+              <input
+                type="range"
+                min={100}
+                max={2000}
+                step={50}
+                value={settings.audio.silenceDurationMs}
+                onChange={(e) =>
+                  updateSettings({
+                    audio: { ...settings.audio, silenceDurationMs: Number(e.target.value) }
+                  })
+                }
+                className="flex-1 h-2 accent-primary"
+              />
+              <span className="text-xs text-muted-foreground w-16 text-right font-mono">
+                {settings.audio.silenceDurationMs} ms
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.audio.silenceDurationDesc')}
+            </p>
+          </Field>
+          <Field label={t('settings.audio.vadThreshold')}>
+            <div className="flex items-center gap-3">
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={settings.audio.vadThreshold}
+                onChange={(e) =>
+                  updateSettings({
+                    audio: { ...settings.audio, vadThreshold: Math.round(Number(e.target.value) * 100) / 100 }
+                  })
+                }
+                className="flex-1 h-2 accent-primary"
+              />
+              <span className="text-xs text-muted-foreground w-12 text-right font-mono">
+                {settings.audio.vadThreshold.toFixed(2)}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.audio.vadThresholdDesc')}
             </p>
           </Field>
         </Section>
