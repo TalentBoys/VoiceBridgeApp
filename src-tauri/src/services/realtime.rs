@@ -138,8 +138,7 @@ pub async fn connect(
         .await
         .map_err(|e| format!("Failed to send session.update: {}", e))?;
 
-    emit_state(&app, "connected");
-    log::info!("WebSocket connected, session.update sent (TTS: {})", enable_tts);
+    log::info!("WebSocket connected, session.update sent (TTS: {}), waiting for session.created...", enable_tts);
 
     // Spawn reader task
     let app_clone = app.clone();
@@ -149,6 +148,13 @@ pub async fn connect(
             match msg {
                 Ok(Message::Text(text)) => {
                     if let Ok(event) = serde_json::from_str::<serde_json::Value>(&text) {
+                        // Update stored session state when session.created is received
+                        if event.get("type").and_then(|v| v.as_str()) == Some("session.created") {
+                            let mut guard = state_clone.0.lock().await;
+                            if let Some(ref mut session) = *guard {
+                                session.state = "connected".to_string();
+                            }
+                        }
                         route_event(&app_clone, &event);
                     }
                 }
@@ -172,7 +178,7 @@ pub async fn connect(
 
     let mut guard = realtime_state.0.lock().await;
     *guard = Some(RealtimeSession {
-        state: "connected".to_string(),
+        state: "connecting".to_string(),
         tx: Some(write),
         _task: Some(reader_task),
     });
@@ -226,7 +232,8 @@ fn route_event(app: &AppHandle, event: &serde_json::Value) {
 
     match event_type {
         "session.created" => {
-            log::info!("Session created");
+            log::info!("Session created – now ready");
+            emit_state(app, "connected");
         }
         "session.updated" => {
             log::info!("Session updated");

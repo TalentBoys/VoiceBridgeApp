@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, FolderOpen, Plus, RefreshCw, Upload } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, FolderOpen, Mic, Play, Plus, RefreshCw, Square, RotateCcw } from 'lucide-react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useAudioDevices } from '../../hooks/useAudioDevices'
@@ -38,9 +38,16 @@ export function SettingsView() {
   const [showSpeakerRegistration, setShowSpeakerRegistration] = useState(false)
   const [newSpeakerName, setNewSpeakerName] = useState('')
   const [newSpeakerRefText, setNewSpeakerRefText] = useState('')
-  const [newSpeakerAudioFile, setNewSpeakerAudioFile] = useState<File | null>(null)
   const [registeringStatus, setRegisteringStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
-  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  // Recording state for speaker registration
+  const [recordedAudioBlob, setRecordedAudioBlob] = useState<Blob | null>(null)
+  const [isRecording, setIsRecording] = useState(false)
+  const [recordingDuration, setRecordingDuration] = useState(0)
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
+  const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const audioChunksRef = useRef<Blob[]>([])
+  const audioPreviewRef = useRef<HTMLAudioElement | null>(null)
 
   useEffect(() => {
     if (!loaded) {
@@ -66,11 +73,45 @@ export function SettingsView() {
   }
 
   async function handleRegisterSpeaker() {
-    if (!newSpeakerName || !newSpeakerRefText || !newSpeakerAudioFile) return
+    if (!newSpeakerName || !newSpeakerRefText || !recordedAudioBlob) return
     setRegisteringStatus('loading')
     try {
-      const arrayBuffer = await newSpeakerAudioFile.arrayBuffer()
-      const uint8 = new Uint8Array(arrayBuffer)
+      // Convert recorded audio blob (mp4/webm) to WAV via AudioContext for server compatibility
+      const arrayBuffer = await recordedAudioBlob.arrayBuffer()
+      const audioCtx = new AudioContext()
+      const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer)
+      await audioCtx.close()
+
+      // Encode as WAV (PCM16 mono)
+      const numFrames = audioBuffer.length
+      const sampleRate = audioBuffer.sampleRate
+      const channelData = audioBuffer.getChannelData(0)
+      // WAV header: 44 bytes + PCM16 data
+      const wavLength = 44 + numFrames * 2
+      const wav = new ArrayBuffer(wavLength)
+      const view = new DataView(wav)
+      // RIFF header
+      view.setUint32(0, 0x52494646, false) // "RIFF"
+      view.setUint32(4, wavLength - 8, true)
+      view.setUint32(8, 0x57415645, false) // "WAVE"
+      // fmt chunk
+      view.setUint32(12, 0x666d7420, false) // "fmt "
+      view.setUint32(16, 16, true) // chunk size
+      view.setUint16(20, 1, true) // PCM
+      view.setUint16(22, 1, true) // mono
+      view.setUint32(24, sampleRate, true)
+      view.setUint32(28, sampleRate * 2, true) // byte rate
+      view.setUint16(32, 2, true) // block align
+      view.setUint16(34, 16, true) // bits per sample
+      // data chunk
+      view.setUint32(36, 0x64617461, false) // "data"
+      view.setUint32(40, numFrames * 2, true)
+      for (let i = 0; i < numFrames; i++) {
+        const s = Math.max(-1, Math.min(1, channelData[i]))
+        view.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7FFF, true)
+      }
+
+      const uint8 = new Uint8Array(wav)
       let binary = ''
       for (let i = 0; i < uint8.length; i++) {
         binary += String.fromCharCode(uint8[i])
@@ -83,8 +124,8 @@ export function SettingsView() {
       // Reset form
       setNewSpeakerName('')
       setNewSpeakerRefText('')
-      setNewSpeakerAudioFile(null)
-      if (fileInputRef.current) fileInputRef.current.value = ''
+      setRecordedAudioBlob(null)
+      setRecordingDuration(0)
       setShowSpeakerRegistration(false)
       // Refresh speaker list
       fetchSpeakers()
@@ -95,6 +136,76 @@ export function SettingsView() {
       setTimeout(() => setRegisteringStatus('idle'), 3000)
     }
   }
+
+  const startRecording = useCallback(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      // Safari/WKWebView doesn't support webm — use mp4 (aac) if available
+      const mimeType = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4'
+        : MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm'
+        : ''
+      const mediaRecorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream)
+      audioChunksRef.current = []
+      mediaRecorderRef.current = mediaRecorder
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data)
+      }
+      mediaRecorder.onstop = () => {
+        const actualMime = mediaRecorder.mimeType || 'audio/mp4'
+        const blob = new Blob(audioChunksRef.current, { type: actualMime })
+        setRecordedAudioBlob(blob)
+        stream.getTracks().forEach((t) => t.stop())
+      }
+
+      mediaRecorder.start()
+      setIsRecording(true)
+      setRecordingDuration(0)
+      setRecordedAudioBlob(null)
+      recordingTimerRef.current = setInterval(() => {
+        setRecordingDuration((d) => d + 1)
+      }, 1000)
+    } catch (err) {
+      console.error('Failed to start recording:', err)
+    }
+  }, [])
+
+  const stopRecording = useCallback(() => {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop()
+    }
+    setIsRecording(false)
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current)
+      recordingTimerRef.current = null
+    }
+  }, [])
+
+  const playRecording = useCallback(async () => {
+    if (!recordedAudioBlob) return
+    if (audioPreviewRef.current) {
+      audioPreviewRef.current.pause()
+    }
+    try {
+      const arrayBuffer = await recordedAudioBlob.arrayBuffer()
+      const audioCtx = new AudioContext()
+      const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer)
+      const source = audioCtx.createBufferSource()
+      source.buffer = audioBuffer
+      source.connect(audioCtx.destination)
+      source.onended = () => audioCtx.close()
+      source.start()
+    } catch (e) {
+      console.error('Audio playback error:', e)
+    }
+  }, [recordedAudioBlob])
+
+  const discardRecording = useCallback(() => {
+    setRecordedAudioBlob(null)
+    setRecordingDuration(0)
+  }, [])
 
   if (!loaded) {
     return (
@@ -218,47 +329,6 @@ export function SettingsView() {
               {t('settings.api.fallbackApiKeyDesc')}
             </p>
           </Field>
-          <Field label={t('settings.api.ttsUrl')}>
-            <input
-              type="text"
-              value={settings.api.ttsUrl}
-              onChange={(e) =>
-                updateSettings({ api: { ...settings.api, ttsUrl: e.target.value } })
-              }
-              className="input-field"
-              placeholder={t('settings.api.ttsUrlPlaceholder')}
-            />
-            <p className="text-xs text-muted-foreground mt-1">
-              {t('settings.api.ttsUrlDesc')}
-            </p>
-          </Field>
-          {isQwenTTS && (
-          <Field label={t('settings.api.ttsApiKey')}>
-            <div className="relative">
-              <input
-                type={showTtsApiKey ? 'text' : 'password'}
-                value={settings.api.ttsApiKey}
-                onChange={(e) =>
-                  updateSettings({ api: { ...settings.api, ttsApiKey: e.target.value } })
-                }
-                className="input-field pr-10"
-                placeholder={t('settings.api.ttsApiKeyPlaceholder')}
-              />
-              <button
-                type="button"
-                onClick={() => setShowTtsApiKey(!showTtsApiKey)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground transition-colors"
-                title={showTtsApiKey ? t('settings.api.apiKeyHide') : t('settings.api.apiKeyShow')}
-              >
-                {showTtsApiKey && <EyeOff className="w-4 h-4" />}
-                {!showTtsApiKey && <Eye className="w-4 h-4" />}
-              </button>
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {t('settings.api.ttsApiKeyDesc')}
-            </p>
-          </Field>
-          )}
         </Section>
 
         {/* Translation Settings */}
@@ -472,7 +542,7 @@ export function SettingsView() {
                 value={settings.audio.noiseGateThreshold}
                 onChange={(e) =>
                   updateSettings({
-                    audio: { ...settings.audio, noiseGateThreshold: Number(e.target.value) }
+                    audio: { ...settings.audio, noiseGateThreshold: Math.round(Number(e.target.value) * 1000) / 1000 }
                   })
                 }
                 className="flex-1 h-2 accent-primary"
@@ -504,6 +574,40 @@ export function SettingsView() {
               <span className="text-sm text-muted-foreground">{t('settings.tts.enableDesc')}</span>
             </label>
           </Field>
+          <Field label={t('settings.api.ttsUrl')}>
+            <input
+              type="text"
+              value={settings.api.ttsUrl}
+              onChange={(e) =>
+                updateSettings({ api: { ...settings.api, ttsUrl: e.target.value } })
+              }
+              className="input-field"
+              placeholder={t('settings.api.ttsUrlPlaceholder')}
+            />
+            <p className="text-xs text-muted-foreground mt-1">{t('settings.api.ttsUrlDesc')}</p>
+          </Field>
+          {settings.api.ttsUrl && (
+            <Field label={t('settings.api.ttsApiKey')}>
+              <div className="relative">
+                <input
+                  type={showTtsApiKey ? 'text' : 'password'}
+                  value={settings.api.ttsApiKey}
+                  onChange={(e) =>
+                    updateSettings({ api: { ...settings.api, ttsApiKey: e.target.value } })
+                  }
+                  className="input-field pr-10"
+                  placeholder={t('settings.api.ttsApiKeyPlaceholder')}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowTtsApiKey(!showTtsApiKey)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1"
+                >
+                  {showTtsApiKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </Field>
+          )}
           <Field label={t('settings.tts.voice')}>
             {isQwenTTS ? (
               <>
@@ -576,33 +680,59 @@ export function SettingsView() {
                       <div className="space-y-1.5">
                         <label className="text-xs text-muted-foreground">{t('settings.tts.refAudio')}</label>
                         <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => fileInputRef.current?.click()}
-                            className="px-3 py-1.5 text-sm border border-border rounded-md hover:bg-accent transition-colors flex items-center gap-1.5"
-                          >
-                            <Upload className="w-3.5 h-3.5" />
-                            {t('settings.tts.refAudioBrowse')}
-                          </button>
-                          {newSpeakerAudioFile && (
-                            <span className="text-xs text-muted-foreground truncate max-w-48">
-                              {newSpeakerAudioFile.name}
-                            </span>
+                          {!isRecording && !recordedAudioBlob && (
+                            <button
+                              type="button"
+                              onClick={startRecording}
+                              className="px-3 py-1.5 text-sm border border-border rounded-md hover:bg-accent transition-colors flex items-center gap-1.5"
+                            >
+                              <Mic className="w-3.5 h-3.5" />
+                              {t('settings.tts.record')}
+                            </button>
                           )}
-                          <input
-                            ref={fileInputRef}
-                            type="file"
-                            accept="audio/*"
-                            className="hidden"
-                            onChange={(e) => setNewSpeakerAudioFile(e.target.files?.[0] || null)}
-                          />
+                          {isRecording && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={stopRecording}
+                                className="px-3 py-1.5 text-sm border border-red-400 text-red-600 rounded-md hover:bg-red-50 dark:hover:bg-red-950 transition-colors flex items-center gap-1.5"
+                              >
+                                <Square className="w-3.5 h-3.5" />
+                                {t('settings.tts.stopRecording')}
+                              </button>
+                              <span className="text-xs text-red-600 font-mono animate-pulse">
+                                {t('settings.tts.recording')} {recordingDuration}s
+                              </span>
+                            </>
+                          )}
+                          {!isRecording && recordedAudioBlob && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={playRecording}
+                                className="px-3 py-1.5 text-sm border border-border rounded-md hover:bg-accent transition-colors flex items-center gap-1.5"
+                              >
+                                <Play className="w-3.5 h-3.5" />
+                                {t('settings.tts.playRecording')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={discardRecording}
+                                className="px-3 py-1.5 text-sm border border-border rounded-md hover:bg-accent transition-colors flex items-center gap-1.5 text-muted-foreground"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                {t('settings.tts.reRecord')}
+                              </button>
+                              <span className="text-xs text-muted-foreground">{recordingDuration}s</span>
+                            </>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center gap-2 pt-1">
                         <button
                           type="button"
                           onClick={handleRegisterSpeaker}
-                          disabled={registeringStatus === 'loading' || !newSpeakerName || !newSpeakerRefText || !newSpeakerAudioFile}
+                          disabled={registeringStatus === 'loading' || !newSpeakerName || !newSpeakerRefText || !recordedAudioBlob}
                           className="px-4 py-1.5 text-sm bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors disabled:opacity-50"
                         >
                           {registeringStatus === 'loading' ? t('settings.tts.registering') : t('settings.tts.registerButton')}

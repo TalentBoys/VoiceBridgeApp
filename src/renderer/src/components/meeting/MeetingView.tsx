@@ -34,6 +34,9 @@ export function MeetingView() {
     resumeMeeting
   } = useMeeting()
 
+  // Track which entries have already been sent to TTS to avoid duplicates
+  const ttsSentRef = useRef<Set<string>>(new Set())
+
   const isRecording = !!currentMeeting
   const isPaused = currentMeeting?.status === 'paused'
 
@@ -91,7 +94,7 @@ export function MeetingView() {
     setMirrorDevice(mirrorDeviceId)
   }, [mirrorDeviceId, setMirrorDevice])
 
-  // Listen to TTS audio deltas
+  // Listen to TTS audio deltas from Realtime API (inline audio)
   useEffect(() => {
     const unsub = api.realtime.onAudioDelta(({ audio }) => {
       if (enableTTSRef.current) {
@@ -104,6 +107,30 @@ export function MeetingView() {
       stopPlayback()
     }
   }, [stopPlayback])
+
+  // Call external TTS server for each finalized translation
+  useEffect(() => {
+    if (!enableTTS || !isRecording) return
+
+    for (const entry of entries) {
+      if (!entry.translatedText || ttsSentRef.current.has(entry.id)) continue
+      ttsSentRef.current.add(entry.id)
+
+      const lang = SUPPORTED_LANGUAGES.find((l) => l.code === targetLang)?.englishName || targetLang
+      api.tts.synthesize({
+        text: entry.translatedText,
+        voice: settings.audio.ttsVoice,
+        model: settings.audio.ttsModel,
+        language: lang
+      }).then((base64Audio) => {
+        if (enableTTSRef.current) {
+          playChunkRef.current(base64Audio)
+        }
+      }).catch((err) => {
+        console.error('[MeetingView] TTS synthesis failed:', err)
+      })
+    }
+  }, [entries, enableTTS, isRecording, targetLang, settings.audio.ttsVoice, settings.audio.ttsModel])
 
   return (
     <div className="h-full flex flex-col">
@@ -292,7 +319,10 @@ export function MeetingView() {
         audioLevel={audioLevel}
         noiseGateThreshold={noiseGate}
         duration={duration}
-        onStart={() => startMeeting({ sourceLanguage: sourceLang, targetLanguage: targetLang })}
+        onStart={() => {
+          ttsSentRef.current.clear()
+          startMeeting({ sourceLanguage: sourceLang, targetLanguage: targetLang })
+        }}
         onStop={stopMeeting}
         onPause={pauseMeeting}
         onResume={resumeMeeting}

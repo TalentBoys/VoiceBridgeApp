@@ -383,7 +383,7 @@ pub async fn tts_synthesize_qwen(
     }
 
     let resp = client
-        .post(format!("{}/v1/audio/speech", tts_url))
+        .post(format!("{}/v1/audio/speech", tts_url.trim_end_matches('/')))
         .json(&body)
         .send()
         .await
@@ -451,7 +451,7 @@ pub async fn tts_list_speakers(
 ) -> Result<serde_json::Value, String> {
     let client = create_http_client(tts_api_key)?;
     let resp = client
-        .get(format!("{}/v1/speakers", tts_url))
+        .get(format!("{}/v1/speakers", tts_url.trim_end_matches('/')))
         .send()
         .await
         .map_err(|e| format!("List speakers failed: {}", e))?;
@@ -484,7 +484,7 @@ pub async fn tts_register_speaker(
         .part("ref_audio", audio_part);
 
     let resp = client
-        .post(format!("{}/v1/speakers", tts_url))
+        .post(format!("{}/v1/speakers", tts_url.trim_end_matches('/')))
         .multipart(form)
         .send()
         .await
