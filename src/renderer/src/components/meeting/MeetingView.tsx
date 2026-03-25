@@ -7,7 +7,7 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { useAudioDevices } from '../../hooks/useAudioDevices'
 import { TranscriptPanel } from './TranscriptPanel'
 import { MeetingControls } from './MeetingControls'
-import { cn, splitBySentence } from '../../lib/utils'
+import { cn } from '../../lib/utils'
 import { SUPPORTED_LANGUAGES } from '../../lib/constants'
 import { api } from '../../lib/tauri-bridge'
 import { useTranslation } from '../../i18n'
@@ -42,6 +42,16 @@ export function MeetingView() {
   const ttsDrainingRef = useRef(false)
   // Incremented on stop/start to cancel stale TTS chains
   const ttsGenerationRef = useRef(0)
+
+  // Debug log for TTS pipeline
+  const [ttsDebugLogs, setTtsDebugLogs] = useState<string[]>([])
+  const [showTtsDebug, setShowTtsDebug] = useState(false)
+  const ttsDebugRef = useRef<HTMLPreElement | null>(null)
+  const ttsDbg = useCallback((msg: string) => {
+    const ts = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' } as Intl.DateTimeFormatOptions)
+    setTtsDebugLogs(prev => [...prev.slice(-100), `[${ts}] ${msg}`])
+    setTimeout(() => ttsDebugRef.current?.scrollTo(0, ttsDebugRef.current.scrollHeight), 0)
+  }, [])
 
   const isRecording = !!currentMeeting
   const isPaused = currentMeeting?.status === 'paused'
@@ -121,73 +131,64 @@ export function MeetingView() {
     if (ttsDrainingRef.current) return
     ttsDrainingRef.current = true
     const gen = ttsGenerationRef.current
+    ttsDbg(`drain started gen=${gen} queue=${ttsQueueRef.current.length}`)
 
     const processNext = () => {
       if (ttsGenerationRef.current !== gen || !enableTTSRef.current) {
+        ttsDbg(`drain aborted: gen ${gen}→${ttsGenerationRef.current}, tts=${enableTTSRef.current}`)
         ttsDrainingRef.current = false
         return
       }
       const item = ttsQueueRef.current[0]
       if (!item) {
+        ttsDbg('drain: queue empty, done')
         ttsDrainingRef.current = false
         return
       }
+      ttsDbg(`drain: waiting for ${item.id}`)
       item.audioPromise
         .then((base64Audio) => {
+          ttsDbg(`drain: got ${item.id} len=${base64Audio.length} gen_ok=${ttsGenerationRef.current === gen} tts=${enableTTSRef.current}`)
           if (ttsGenerationRef.current !== gen || !enableTTSRef.current) {
             ttsDrainingRef.current = false
             return
           }
           ttsQueueRef.current.shift()
-          return playChunkAsyncRef.current(base64Audio).then(processNext)
+          return playChunkAsyncRef.current(base64Audio).then(() => {
+            ttsDbg(`drain: played ${item.id}`)
+            processNext()
+          })
         })
         .catch((err) => {
-          console.error('[MeetingView] TTS synthesis failed for entry', item.id, err)
+          ttsDbg(`drain: FAILED ${item.id}: ${err}`)
           ttsQueueRef.current.shift()
           processNext()
         })
     }
     processNext()
-  }, [])
+  }, [ttsDbg])
 
   // Enqueue TTS requests in transcript order. Requests fire in parallel,
   // but the drain loop plays them strictly in order.
   useEffect(() => {
-    if (!enableTTS || !isRecording) return
+    if (!enableTTS || !isRecording) {
+      if (entries.length > 0) ttsDbg(`skip: enableTTS=${enableTTS} isRecording=${isRecording}`)
+      return
+    }
 
     for (const entry of entries) {
       if (!entry.translatedText || ttsSentRef.current.has(entry.id)) continue
       ttsSentRef.current.add(entry.id)
 
       const lang = SUPPORTED_LANGUAGES.find((l) => l.code === targetLang)?.englishName || targetLang
-      // Split text by punctuation, synthesize each sentence separately, then concatenate.
-      // This sends shorter chunks to the TTS API while keeping one queue item per entry.
-      const sentences = splitBySentence(entry.translatedText)
-      const segments = sentences.length > 0 ? sentences : [entry.translatedText]
-      const ttsOpts = { voice: settings.audio.ttsVoice, model: settings.audio.ttsModel, language: lang }
-
-      const audioPromise = (async () => {
-        const parts: string[] = []
-        for (const seg of segments) {
-          const part = await api.tts.synthesize({ text: seg, ...ttsOpts })
-          parts.push(part)
-        }
-        // Concatenate base64 PCM chunks: decode, merge, re-encode
-        const buffers = parts.map((b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)))
-        const totalLen = buffers.reduce((sum, b) => sum + b.length, 0)
-        const merged = new Uint8Array(totalLen)
-        let off = 0
-        for (const buf of buffers) {
-          merged.set(buf, off)
-          off += buf.length
-        }
-        // btoa in chunks to avoid call stack overflow on large arrays
-        let binary = ''
-        for (let j = 0; j < merged.length; j++) {
-          binary += String.fromCharCode(merged[j])
-        }
-        return btoa(binary)
-      })()
+      ttsDbg(`enqueue ${entry.id}: "${entry.translatedText.slice(0, 40)}..." voice=${settings.audio.ttsVoice}`)
+      // Fire request immediately (parallel with other in-flight requests)
+      const audioPromise = api.tts.synthesize({
+        text: entry.translatedText,
+        voice: settings.audio.ttsVoice,
+        model: settings.audio.ttsModel,
+        language: lang
+      })
 
       // Append to ordered queue (entries iteration order = transcript order)
       ttsQueueRef.current.push({ id: entry.id, audioPromise })
@@ -195,7 +196,7 @@ export function MeetingView() {
 
     // Kick the drain loop if not already running
     drainTtsQueue()
-  }, [entries, enableTTS, isRecording, targetLang, settings.audio.ttsVoice, settings.audio.ttsModel, drainTtsQueue])
+  }, [entries, enableTTS, isRecording, targetLang, settings.audio.ttsVoice, settings.audio.ttsModel, drainTtsQueue, ttsDbg])
 
   return (
     <div className="h-full flex flex-col">
@@ -375,6 +376,33 @@ export function MeetingView() {
         currentTranslation={currentTranslation}
         translatingEntryId={translatingEntryId}
       />
+
+      {/* TTS Debug Panel */}
+      {ttsDebugLogs.length > 0 && (
+        <div className="border-t border-border">
+          <button
+            onClick={() => setShowTtsDebug(v => !v)}
+            className="w-full px-4 py-1 text-[11px] text-muted-foreground hover:bg-muted flex items-center justify-between"
+          >
+            <span>TTS Debug ({ttsDebugLogs.length})</span>
+            <span className="flex gap-2">
+              <span
+                onClick={(e) => { e.stopPropagation(); setTtsDebugLogs([]) }}
+                className="hover:text-foreground"
+              >Clear</span>
+              <span>{showTtsDebug ? '▼' : '▶'}</span>
+            </span>
+          </button>
+          {showTtsDebug && (
+            <pre
+              ref={ttsDebugRef}
+              className="text-[10px] px-4 py-2 font-mono break-all whitespace-pre-wrap bg-zinc-950 text-green-400 max-h-32 overflow-y-auto"
+            >
+              {ttsDebugLogs.join('\n')}
+            </pre>
+          )}
+        </div>
+      )}
 
       {/* Controls */}
       <MeetingControls

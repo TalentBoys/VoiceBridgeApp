@@ -26,7 +26,7 @@ pub async fn tts_synthesize(
     if !tts_url.is_empty() {
         // Qwen TTS path
         let key = if tts_api_key.is_empty() { &api_key } else { &tts_api_key };
-        api_client::tts_synthesize_qwen(&tts_url, key, &text, &voice, speed, &language).await
+        api_client::tts_synthesize_qwen_split(&tts_url, key, &text, &voice, speed, &language).await
     } else {
         // OpenAI TTS path (existing behavior)
         let base_url = crate::utils::realtime_url_to_http_base(&realtime_url);

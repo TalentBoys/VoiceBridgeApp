@@ -451,6 +451,64 @@ pub async fn tts_synthesize_qwen(
     Ok(base64::engine::general_purpose::STANDARD.encode(&pcm16_bytes))
 }
 
+/// Synthesize speech using Qwen TTS with sentence splitting.
+/// Splits text by punctuation and calls /v1/audio/speech for each sentence,
+/// then concatenates the PCM16 results.
+pub async fn tts_synthesize_qwen_split(
+    tts_url: &str,
+    tts_api_key: &str,
+    text: &str,
+    voice: &str,
+    speed: f32,
+    language: &str,
+) -> Result<String, String> {
+    use base64::Engine;
+
+    // Split by sentence-ending punctuation (Chinese/English/Japanese)
+    let sentences = split_by_sentence(text);
+    if sentences.is_empty() {
+        return Ok(base64::engine::general_purpose::STANDARD.encode(&[]));
+    }
+
+    eprintln!("[TTS-split] {} sentences from text ({} chars)", sentences.len(), text.len());
+
+    let mut all_pcm16: Vec<u8> = Vec::new();
+    for (i, sentence) in sentences.iter().enumerate() {
+        eprintln!("[TTS-split] [{}/{}] \"{}\"", i + 1, sentences.len(), &sentence[..sentence.len().min(60)]);
+        let pcm16_b64 = tts_synthesize_qwen(tts_url, tts_api_key, sentence, voice, speed, language).await?;
+        let pcm16 = base64::engine::general_purpose::STANDARD
+            .decode(&pcm16_b64)
+            .map_err(|e| format!("base64 decode error: {}", e))?;
+        all_pcm16.extend_from_slice(&pcm16);
+    }
+
+    eprintln!("[TTS-split] total PCM16: {} bytes, {:.2}s @ 24kHz", all_pcm16.len(), all_pcm16.len() as f64 / 2.0 / 24000.0);
+    Ok(base64::engine::general_purpose::STANDARD.encode(&all_pcm16))
+}
+
+/// Split text into sentences by punctuation marks.
+fn split_by_sentence(text: &str) -> Vec<String> {
+    let mut sentences = Vec::new();
+    let mut current = String::new();
+
+    for ch in text.chars() {
+        current.push(ch);
+        if matches!(ch, '。' | '！' | '？' | '.' | '!' | '?' | '；' | ';' | '\n') {
+            let trimmed = current.trim().to_string();
+            if !trimmed.is_empty() {
+                sentences.push(trimmed);
+            }
+            current.clear();
+        }
+    }
+    // Remaining text
+    let trimmed = current.trim().to_string();
+    if !trimmed.is_empty() {
+        sentences.push(trimmed);
+    }
+    sentences
+}
+
 /// List registered speakers on the Qwen TTS server.
 pub async fn tts_list_speakers(
     tts_url: &str,

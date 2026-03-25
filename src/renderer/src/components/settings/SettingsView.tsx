@@ -42,6 +42,13 @@ export function SettingsView() {
   const [newSpeakerRefText, setNewSpeakerRefText] = useState('')
   const [registeringStatus, setRegisteringStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle')
 
+  // TTS test state
+  const [ttsTestStatus, setTtsTestStatus] = useState<'idle' | 'loading' | 'playing' | 'error'>('idle')
+  const [ttsTestText, setTtsTestText] = useState('你好，这是一段TTS语音合成测试。Hello, this is a TTS test.')
+  const [ttsLogs, setTtsLogs] = useState<string[]>([])
+  const ttsTestCtxRef = useRef<AudioContext | null>(null)
+  const ttsLogRef = useRef<HTMLPreElement | null>(null)
+
   // Recording state for speaker registration
   const [recordedAudioBlob, setRecordedAudioBlob] = useState<Blob | null>(null)
   const [isRecording, setIsRecording] = useState(false)
@@ -240,6 +247,93 @@ export function SettingsView() {
       updateSettings({
         meeting: { ...settings.meeting, recordingDirectory: selected as string }
       })
+    }
+  }
+
+  // TTS test: synthesize text and play it, logging each step
+  function ttsLog(msg: string) {
+    const ts = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3 } as Intl.DateTimeFormatOptions)
+    setTtsLogs(prev => [...prev, `[${ts}] ${msg}`])
+    // auto-scroll
+    setTimeout(() => ttsLogRef.current?.scrollTo(0, ttsLogRef.current.scrollHeight), 0)
+  }
+
+  async function handleTtsTest() {
+    if (!ttsTestText.trim()) return
+    setTtsTestStatus('loading')
+    setTtsLogs([])
+    const text = ttsTestText.trim()
+    const lang = isQwenTTS ? 'Chinese' : 'English'
+    ttsLog(`Sending: voice=${settings.audio.ttsVoice}, model=${settings.audio.ttsModel}, lang=${lang}`)
+    ttsLog(`Text (${text.length} chars): "${text.length > 80 ? text.slice(0, 80) + '...' : text}"`)
+    ttsLog(`Endpoint: ${isQwenTTS ? settings.api.ttsUrl + ' (Qwen stream-text)' : 'OpenAI'}`)
+
+    const t0 = Date.now()
+    try {
+      ttsLog('Calling api.tts.synthesize()...')
+      const base64Audio = await api.tts.synthesize({
+        text,
+        voice: settings.audio.ttsVoice,
+        model: settings.audio.ttsModel,
+        language: lang
+      })
+      const elapsed = Date.now() - t0
+      ttsLog(`Response received in ${elapsed}ms`)
+      ttsLog(`Base64 length: ${base64Audio.length} chars`)
+
+      const binaryStr = atob(base64Audio)
+      const byteLen = binaryStr.length
+      const sampleCount = Math.floor(byteLen / 2)
+      const durSec = (sampleCount / 24000).toFixed(2)
+      ttsLog(`Decoded: ${byteLen} bytes → ${sampleCount} PCM16 samples → ${durSec}s @ 24kHz`)
+
+      if (byteLen === 0) {
+        ttsLog('ERROR: Audio data is empty!')
+        setTtsTestStatus('error')
+        return
+      }
+
+      // Show first few bytes for format debugging
+      const first16 = Array.from(binaryStr.slice(0, 16)).map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join(' ')
+      ttsLog(`First 16 bytes (hex): ${first16}`)
+
+      // Play
+      ttsLog('Playing audio...')
+      setTtsTestStatus('playing')
+      const bytes = new Uint8Array(binaryStr.length)
+      for (let i = 0; i < binaryStr.length; i++) {
+        bytes[i] = binaryStr.charCodeAt(i)
+      }
+      const int16 = new Int16Array(bytes.buffer)
+      const float32 = new Float32Array(int16.length)
+      for (let i = 0; i < int16.length; i++) {
+        float32[i] = int16[i] / 0x8000
+      }
+
+      // Check for silence
+      const maxAmp = float32.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
+      ttsLog(`Max amplitude: ${maxAmp.toFixed(4)} ${maxAmp < 0.01 ? '(SILENT!)' : ''}`)
+
+      if (!ttsTestCtxRef.current || ttsTestCtxRef.current.state === 'closed') {
+        ttsTestCtxRef.current = new AudioContext({ sampleRate: 24000 })
+      }
+      const ctx = ttsTestCtxRef.current
+      ttsLog(`AudioContext: state=${ctx.state}, sampleRate=${ctx.sampleRate}`)
+      const buf = ctx.createBuffer(1, float32.length, 24000)
+      buf.copyToChannel(float32, 0)
+      const source = ctx.createBufferSource()
+      source.buffer = buf
+      source.connect(ctx.destination)
+      source.onended = () => {
+        ttsLog('Playback finished.')
+        setTtsTestStatus('idle')
+      }
+      source.start()
+    } catch (err: unknown) {
+      const elapsed = Date.now() - t0
+      const msg = err instanceof Error ? err.message : String(err)
+      ttsLog(`FAILED after ${elapsed}ms: ${msg}`)
+      setTtsTestStatus('error')
     }
   }
 
@@ -884,6 +978,43 @@ export function SettingsView() {
             </select>
           </Field>
           )}
+          {/* TTS Debug Panel */}
+          <Field label="TTS Test">
+            <textarea
+              value={ttsTestText}
+              onChange={(e) => setTtsTestText(e.target.value)}
+              rows={2}
+              className="input-field font-mono text-xs resize-none"
+              placeholder="Enter text to synthesize..."
+            />
+            <div className="flex items-center gap-2 mt-2">
+              <button
+                onClick={handleTtsTest}
+                disabled={ttsTestStatus === 'loading' || ttsTestStatus === 'playing' || !ttsTestText.trim()}
+                className="px-3 py-1.5 text-xs rounded-md bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 flex items-center gap-1.5"
+              >
+                {ttsTestStatus === 'loading' && <RefreshCw size={12} className="animate-spin" />}
+                {ttsTestStatus === 'playing' && <Play size={12} />}
+                {ttsTestStatus === 'loading' ? 'Synthesizing...' : ttsTestStatus === 'playing' ? 'Playing...' : 'Test TTS'}
+              </button>
+              {ttsLogs.length > 0 && (
+                <button
+                  onClick={() => setTtsLogs([])}
+                  className="px-2 py-1.5 text-xs rounded-md text-muted-foreground hover:bg-muted"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            {ttsLogs.length > 0 && (
+              <pre
+                ref={ttsLogRef}
+                className="text-[11px] mt-2 p-3 rounded-md font-mono break-all whitespace-pre-wrap bg-zinc-950 text-green-400 dark:bg-zinc-950 dark:text-green-400 max-h-48 overflow-y-auto border border-zinc-800"
+              >
+                {ttsLogs.join('\n')}
+              </pre>
+            )}
+          </Field>
         </Section>
 
         {/* Summary Settings */}
