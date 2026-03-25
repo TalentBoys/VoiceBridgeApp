@@ -7,7 +7,7 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { useAudioDevices } from '../../hooks/useAudioDevices'
 import { TranscriptPanel } from './TranscriptPanel'
 import { MeetingControls } from './MeetingControls'
-import { cn } from '../../lib/utils'
+import { cn, splitBySentence } from '../../lib/utils'
 import { SUPPORTED_LANGUAGES } from '../../lib/constants'
 import { api } from '../../lib/tauri-bridge'
 import { useTranslation } from '../../i18n'
@@ -36,8 +36,10 @@ export function MeetingView() {
 
   // Track which entries have already been sent to TTS to avoid duplicates
   const ttsSentRef = useRef<Set<string>>(new Set())
-  // Promise chain to ensure TTS audio plays in order even when requests resolve out of order
-  const ttsPlayChainRef = useRef<Promise<void>>(Promise.resolve())
+  // Ordered queue of TTS audio promises, keyed by entry order (FIFO)
+  const ttsQueueRef = useRef<Array<{ id: string; audioPromise: Promise<string> }>>([])
+  // Whether the playback drain loop is running
+  const ttsDrainingRef = useRef(false)
   // Incremented on stop/start to cancel stale TTS chains
   const ttsGenerationRef = useRef(0)
 
@@ -114,39 +116,86 @@ export function MeetingView() {
     }
   }, [stopPlayback])
 
-  // Call external TTS server for each finalized translation.
-  // Requests fire in parallel, but playback is sequenced via a Promise chain.
+  // Drain the TTS queue in order: wait for each entry's audio, play it, then move to next.
+  const drainTtsQueue = useCallback(() => {
+    if (ttsDrainingRef.current) return
+    ttsDrainingRef.current = true
+    const gen = ttsGenerationRef.current
+
+    const processNext = () => {
+      if (ttsGenerationRef.current !== gen || !enableTTSRef.current) {
+        ttsDrainingRef.current = false
+        return
+      }
+      const item = ttsQueueRef.current[0]
+      if (!item) {
+        ttsDrainingRef.current = false
+        return
+      }
+      item.audioPromise
+        .then((base64Audio) => {
+          if (ttsGenerationRef.current !== gen || !enableTTSRef.current) {
+            ttsDrainingRef.current = false
+            return
+          }
+          ttsQueueRef.current.shift()
+          return playChunkAsyncRef.current(base64Audio).then(processNext)
+        })
+        .catch((err) => {
+          console.error('[MeetingView] TTS synthesis failed for entry', item.id, err)
+          ttsQueueRef.current.shift()
+          processNext()
+        })
+    }
+    processNext()
+  }, [])
+
+  // Enqueue TTS requests in transcript order. Requests fire in parallel,
+  // but the drain loop plays them strictly in order.
   useEffect(() => {
     if (!enableTTS || !isRecording) return
-
-    const gen = ttsGenerationRef.current
 
     for (const entry of entries) {
       if (!entry.translatedText || ttsSentRef.current.has(entry.id)) continue
       ttsSentRef.current.add(entry.id)
 
       const lang = SUPPORTED_LANGUAGES.find((l) => l.code === targetLang)?.englishName || targetLang
-      // Fire request immediately (parallel with other in-flight requests)
-      const audioPromise = api.tts.synthesize({
-        text: entry.translatedText,
-        voice: settings.audio.ttsVoice,
-        model: settings.audio.ttsModel,
-        language: lang
-      })
+      // Split text by punctuation, synthesize each sentence separately, then concatenate.
+      // This sends shorter chunks to the TTS API while keeping one queue item per entry.
+      const sentences = splitBySentence(entry.translatedText)
+      const segments = sentences.length > 0 ? sentences : [entry.translatedText]
+      const ttsOpts = { voice: settings.audio.ttsVoice, model: settings.audio.ttsModel, language: lang }
 
-      // Chain playback: wait for previous audio to finish, then play this one
-      ttsPlayChainRef.current = ttsPlayChainRef.current
-        .then(() => audioPromise)
-        .then((base64Audio) => {
-          // Abort if meeting ended or TTS toggled off since this was queued
-          if (ttsGenerationRef.current !== gen || !enableTTSRef.current) return
-          return playChunkAsyncRef.current(base64Audio)
-        })
-        .catch((err) => {
-          console.error('[MeetingView] TTS synthesis failed:', err)
-        })
+      const audioPromise = (async () => {
+        const parts: string[] = []
+        for (const seg of segments) {
+          const part = await api.tts.synthesize({ text: seg, ...ttsOpts })
+          parts.push(part)
+        }
+        // Concatenate base64 PCM chunks: decode, merge, re-encode
+        const buffers = parts.map((b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)))
+        const totalLen = buffers.reduce((sum, b) => sum + b.length, 0)
+        const merged = new Uint8Array(totalLen)
+        let off = 0
+        for (const buf of buffers) {
+          merged.set(buf, off)
+          off += buf.length
+        }
+        // btoa in chunks to avoid call stack overflow on large arrays
+        let binary = ''
+        for (let j = 0; j < merged.length; j++) {
+          binary += String.fromCharCode(merged[j])
+        }
+        return btoa(binary)
+      })()
+
+      // Append to ordered queue (entries iteration order = transcript order)
+      ttsQueueRef.current.push({ id: entry.id, audioPromise })
     }
-  }, [entries, enableTTS, isRecording, targetLang, settings.audio.ttsVoice, settings.audio.ttsModel])
+
+    // Kick the drain loop if not already running
+    drainTtsQueue()
+  }, [entries, enableTTS, isRecording, targetLang, settings.audio.ttsVoice, settings.audio.ttsModel, drainTtsQueue])
 
   return (
     <div className="h-full flex flex-col">
@@ -337,12 +386,15 @@ export function MeetingView() {
         duration={duration}
         onStart={() => {
           ttsSentRef.current.clear()
-          ttsPlayChainRef.current = Promise.resolve()
+          ttsQueueRef.current = []
+          ttsDrainingRef.current = false
           ttsGenerationRef.current++
           startMeeting({ sourceLanguage: sourceLang, targetLanguage: targetLang })
         }}
         onStop={() => {
           ttsGenerationRef.current++
+          ttsQueueRef.current = []
+          ttsDrainingRef.current = false
           stopPlayback()
           stopMeeting()
         }}

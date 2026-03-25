@@ -10,7 +10,8 @@ const TRANSLATION_FALLBACK_DELAY_MS = 3000
 // Common Whisper hallucination patterns triggered by non-speech sounds
 // (keyboard clicks, mouse clicks, background noise)
 const HALLUCINATION_PATTERNS = [
-  /^bye\.?$/i,
+  /^(bye[\s-]*)+\.?$/i,
+  /^good[\s-]*bye\.?$/i,
   /^thank(s| you)\.?$/i,
   /^okay\.?$/i,
   /^yeah\.?$/i,
@@ -19,6 +20,8 @@ const HALLUCINATION_PATTERNS = [
   /^oh\.?$/i,
   /^(sub|字幕|翻译|翻譯).*?(amara|社群|志愿|志願)/i,
   /^you$/i,
+  /^再见[。！]?$/i,
+  /^さようなら[。]?$/i,
 ]
 
 // Maximum allowed consecutive duplicates within a time window

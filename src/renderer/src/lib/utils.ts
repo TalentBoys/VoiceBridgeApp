@@ -20,6 +20,15 @@ export function formatDuration(ms: number): string {
   return `${pad(minutes)}:${pad(seconds)}`
 }
 
+// Split text into sentences by punctuation marks, preserving order.
+// Handles Chinese/Japanese/English punctuation. Empty segments are filtered out.
+export function splitBySentence(text: string): string[] {
+  // Split on sentence-ending punctuation (keeping the delimiter with the preceding text)
+  // Covers: . ! ? 。！？；;  and ellipsis …
+  const segments = text.split(/(?<=[.!?。！？；;…\n])\s*/)
+  return segments.map((s) => s.trim()).filter(Boolean)
+}
+
 // Format ISO date string to display string with optional locale support
 export function formatDateTime(isoString: string, locale?: string): string {
   const date = new Date(isoString)

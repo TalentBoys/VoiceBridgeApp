@@ -97,6 +97,8 @@ pub async fn connect(
              - Output ONLY the {} translation, nothing else.\n\
              - Do NOT repeat or echo the original {} speech.\n\
              - Do NOT add explanations, notes, or commentary.\n\
+             - Do NOT greet, say goodbye, or initiate any conversation.\n\
+             - If there is silence or no clear speech, output NOTHING. Never fill silence with words.\n\
              - Preserve technical terms, acronyms, product names, and proper nouns in their original English form \
                (e.g. API, SDK, Kubernetes, Sprint, CI/CD, SAP, HANA, Pull Request).\n\
              - Be natural, accurate, and concise.",
