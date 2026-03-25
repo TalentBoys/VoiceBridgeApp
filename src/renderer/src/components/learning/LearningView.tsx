@@ -73,6 +73,7 @@ export function LearningView() {
   const { setMuted } = useAudioCapture({
     deviceId: '',
     sampleRate: 24000,
+    noiseGateThreshold: 0.01,
     onAudioLevel: setAudioLevel,
     onError: setError,
     enabled: isActive && sessionState === 'connected',

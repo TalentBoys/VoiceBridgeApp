@@ -4,6 +4,7 @@ import { api, isTauri } from '../lib/tauri-bridge'
 interface UseAudioCaptureOptions {
   deviceId: string // empty string = use system default mic
   sampleRate: number
+  noiseGateThreshold: number
   onAudioLevel: (level: number) => void
   onError?: (error: string) => void
   enabled: boolean
@@ -16,6 +17,7 @@ interface UseAudioCaptureOptions {
 export function useAudioCapture({
   deviceId,
   sampleRate,
+  noiseGateThreshold,
   onAudioLevel,
   onError,
   enabled,
@@ -28,6 +30,9 @@ export function useAudioCapture({
   onErrorRef.current = onError
   // Synchronous mute flag — set directly via setMuted(), bypasses React render cycle
   const mutedRef = useRef(false)
+  // Noise gate threshold ref — updated without restarting capture
+  const noiseGateThresholdRef = useRef(noiseGateThreshold)
+  noiseGateThresholdRef.current = noiseGateThreshold
   // Unsubscribe function for native audio level events
   const nativeLevelUnsubRef = useRef<(() => void) | null>(null)
   const onAudioLevelRef = useRef(onAudioLevel)
@@ -101,10 +106,14 @@ export function useAudioCapture({
 
       streamRef.current = stream
 
-      // Create AudioContext at target sample rate
+      // Create AudioContext at target sample rate.
+      // WKWebView on macOS may ignore the requested sampleRate and use the
+      // hardware rate instead, so we detect the actual rate and resample
+      // inside the AudioWorklet if necessary.
       const audioContext = new AudioContext({ sampleRate })
       audioContextRef.current = audioContext
-      console.log('[AudioCapture] AudioContext created, state:', audioContext.state, 'sampleRate:', audioContext.sampleRate)
+      const actualRate = audioContext.sampleRate
+      console.log('[AudioCapture] AudioContext created, state:', audioContext.state, 'requestedRate:', sampleRate, 'actualRate:', actualRate)
 
       // Resume AudioContext if suspended (required by some browsers)
       if (audioContext.state === 'suspended') {
@@ -112,27 +121,39 @@ export function useAudioCapture({
         console.log('[AudioCapture] AudioContext resumed')
       }
 
-      // Load AudioWorklet for PCM conversion with chunk merging
-      // Accumulates 8 frames (~43ms at 24kHz) before sending to reduce IPC frequency
-      // from ~187/s to ~23/s (88% reduction)
+      // The worklet always outputs 1024 samples at the TARGET rate (24kHz).
+      // If the AudioContext runs at a higher rate, the worklet resamples by
+      // dropping samples (nearest-neighbour decimation).
+      const targetRate = sampleRate
       const workletCode = `
         class PCMProcessor extends AudioWorkletProcessor {
-          constructor() {
+          constructor(options) {
             super();
-            this._buffer = new Float32Array(1024); // 8 frames * 128 samples
+            this._targetRate = options.processorOptions.targetRate;
+            this._actualRate = options.processorOptions.actualRate;
+            this._ratio = this._actualRate / this._targetRate; // e.g. 2.0 for 48k->24k
+            this._targetChunkSize = 1024; // output samples per flush
+            this._buffer = new Float32Array(Math.ceil(this._targetChunkSize * this._ratio) + 256);
             this._offset = 0;
-            this._framesToMerge = 8;
           }
 
           process(inputs) {
             const input = inputs[0];
             if (input.length > 0) {
               const float32Data = input[0];
+              // Append incoming samples
+              if (this._offset + float32Data.length > this._buffer.length) {
+                // Grow buffer if needed
+                const newBuf = new Float32Array(this._offset + float32Data.length + 256);
+                newBuf.set(this._buffer.subarray(0, this._offset));
+                this._buffer = newBuf;
+              }
               this._buffer.set(float32Data, this._offset);
               this._offset += float32Data.length;
 
-              // Flush when we have accumulated enough frames
-              if (this._offset >= this._buffer.length) {
+              // We need enough input samples to produce targetChunkSize output samples
+              const inputNeeded = Math.ceil(this._targetChunkSize * this._ratio);
+              if (this._offset >= inputNeeded) {
                 this._flush();
               }
             }
@@ -140,19 +161,28 @@ export function useAudioCapture({
           }
 
           _flush() {
-            const samples = this._buffer.subarray(0, this._offset);
+            const inputSamples = this._buffer.subarray(0, this._offset);
+            const ratio = this._ratio;
+            const outLen = this._targetChunkSize;
 
-            // Calculate RMS audio level on the merged chunk
-            let sum = 0;
-            for (let i = 0; i < samples.length; i++) {
-              sum += samples[i] * samples[i];
+            // Resample: pick nearest source sample for each output sample
+            const resampled = new Float32Array(outLen);
+            for (let i = 0; i < outLen; i++) {
+              const srcIdx = Math.min(Math.floor(i * ratio), inputSamples.length - 1);
+              resampled[i] = inputSamples[srcIdx];
             }
-            const rms = Math.sqrt(sum / samples.length);
+
+            // Calculate RMS audio level
+            let sum = 0;
+            for (let i = 0; i < outLen; i++) {
+              sum += resampled[i] * resampled[i];
+            }
+            const rms = Math.sqrt(sum / outLen);
 
             // Convert Float32 to Int16 PCM
-            const int16Data = new Int16Array(samples.length);
-            for (let i = 0; i < samples.length; i++) {
-              const s = Math.max(-1, Math.min(1, samples[i]));
+            const int16Data = new Int16Array(outLen);
+            for (let i = 0; i < outLen; i++) {
+              const s = Math.max(-1, Math.min(1, resampled[i]));
               int16Data[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
             }
 
@@ -161,9 +191,13 @@ export function useAudioCapture({
               [int16Data.buffer]
             );
 
-            // Reset accumulator with fresh buffer (previous was transferred)
-            this._buffer = new Float32Array(this._framesToMerge * 128);
-            this._offset = 0;
+            // Keep leftover samples that weren't consumed
+            const consumed = Math.ceil(outLen * ratio);
+            const leftover = this._offset - consumed;
+            if (leftover > 0) {
+              this._buffer.copyWithin(0, consumed, this._offset);
+            }
+            this._offset = Math.max(0, leftover);
           }
         }
         registerProcessor('pcm-processor', PCMProcessor);
@@ -176,7 +210,9 @@ export function useAudioCapture({
       console.log('[AudioCapture] AudioWorklet loaded')
 
       const source = audioContext.createMediaStreamSource(stream)
-      const workletNode = new AudioWorkletNode(audioContext, 'pcm-processor')
+      const workletNode = new AudioWorkletNode(audioContext, 'pcm-processor', {
+        processorOptions: { targetRate: targetRate, actualRate: actualRate }
+      })
       workletNodeRef.current = workletNode
 
       let chunkCount = 0
@@ -202,7 +238,7 @@ export function useAudioCapture({
           if (!mutedRef.current) {
             // Silence gate: skip sending audio below threshold
             // to prevent Whisper hallucinations on silence
-            if (level > 0.005) {
+            if (level > noiseGateThresholdRef.current) {
               api.realtime.sendAudioChunk(base64)
             }
           }

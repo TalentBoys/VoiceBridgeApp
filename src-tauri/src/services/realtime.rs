@@ -49,7 +49,7 @@ fn language_display_name(code: &str) -> &str {
 pub async fn connect(
     realtime_state: RealtimeState,
     app: AppHandle,
-    base_url: &str,
+    realtime_url: &str,
     api_key: &str,
     source_language: &str,
     target_language: &str,
@@ -59,8 +59,7 @@ pub async fn connect(
     // Disconnect existing session
     disconnect(realtime_state.clone()).await.ok();
 
-    let ws_url = base_url.replace("http", "ws");
-    let url = format!("{}/v1/realtime?model=gpt-realtime", ws_url);
+    let url = format!("{}?model=gpt-realtime", realtime_url);
 
     emit_state(&app, "connecting");
 

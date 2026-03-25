@@ -20,6 +20,8 @@ pub struct AppSettings {
 pub struct AudioSettings {
     pub input_device_id: String,
     pub sample_rate: u32,
+    #[serde(default = "default_noise_gate_threshold")]
+    pub noise_gate_threshold: f32,
     pub enable_tts: bool,
     pub tts_voice: String,
     pub tts_model: String,
@@ -39,14 +41,19 @@ pub struct ProviderSettings {
     pub translation: String,
 }
 
+fn default_noise_gate_threshold() -> f32 {
+    0.01
+}
+
 fn default_translation_model() -> String {
-    "gemini-3.1-flash-lite".to_string()
+    "gemini-2.5-flash-lite".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiSettings {
-    pub base_url: String,
+    pub realtime_url: String,
+    pub fallback_url: String,
     #[serde(default)]
     pub api_key: String,
 }
@@ -81,6 +88,7 @@ impl Default for AppSettings {
             audio: AudioSettings {
                 input_device_id: String::new(),
                 sample_rate: 24000,
+                noise_gate_threshold: default_noise_gate_threshold(),
                 enable_tts: false,
                 tts_voice: "alloy".to_string(),
                 tts_model: "tts-1".to_string(),
@@ -91,10 +99,11 @@ impl Default for AppSettings {
             },
             providers: ProviderSettings {
                 summary: "claude-sonnet-4-6".to_string(),
-                translation: "gemini-3.1-flash-lite".to_string(),
+                translation: "gemini-2.5-flash-lite".to_string(),
             },
             api: ApiSettings {
-                base_url: "http://localhost:3000".to_string(),
+                realtime_url: "ws://localhost:3000/openai/v1/realtime".to_string(),
+                fallback_url: "http://localhost:9988/google/v1beta".to_string(),
                 api_key: String::new(),
             },
             meeting: MeetingSettings {

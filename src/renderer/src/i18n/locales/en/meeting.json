@@ -19,6 +19,7 @@
   "micHint": "Currently using microphone. To capture system audio, switch in Settings to",
   "audioInput": "Audio Input",
   "systemAudio": "System Audio",
+  "noiseGate": "Noise Gate: audio below this level is filtered out",
   "controls": {
     "start": "Start Meeting",
     "stop": "End Meeting",

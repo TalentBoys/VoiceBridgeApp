@@ -37,6 +37,7 @@ pub fn start(
     audio_recorder: &AudioRecorderState,
     rt_handle: tokio::runtime::Handle,
     app: tauri::AppHandle,
+    noise_gate_threshold: f32,
 ) -> Result<(), String> {
     // Stop any existing capture first
     stop();
@@ -122,6 +123,12 @@ pub fn start(
                             };
                             app.emit("native-capture:audio-level",
                                 serde_json::json!({ "level": rms })).ok();
+
+                            // Noise gate: skip sending audio below threshold
+                            if rms < noise_gate_threshold {
+                                accum.clear();
+                                continue;
+                            }
 
                             // Encode to base64 and send
                             let bytes: Vec<u8> = accum

@@ -4,6 +4,7 @@ export const DEFAULT_SETTINGS = {
   audio: {
     inputDeviceId: '',
     sampleRate: 24000,
+    noiseGateThreshold: 0.01,
     enableTTS: false,
     ttsVoice: 'alloy',
     ttsModel: 'tts-1' as const
@@ -14,10 +15,11 @@ export const DEFAULT_SETTINGS = {
   },
   providers: {
     summary: 'claude-sonnet-4-6',
-    translation: 'gemini-3.1-flash-lite'
+    translation: 'gemini-2.5-flash-lite'
   },
   api: {
-    baseUrl: 'http://localhost:3000',
+    realtimeUrl: 'ws://localhost:3000/openai/v1/realtime',
+    fallbackUrl: 'http://localhost:9988/google/v1beta',
     apiKey: ''
   },
   meeting: {
@@ -48,9 +50,9 @@ export const SUMMARY_MODELS = [
 ]
 
 export const TRANSLATION_MODELS = [
-  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite', recommended: true },
-  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', recommended: false },
+  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash Lite', recommended: true },
   { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', recommended: false },
+  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite', recommended: false },
   { id: 'gpt-5', label: 'GPT-5', recommended: false },
   { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', recommended: false }
 ]
@@ -66,8 +68,8 @@ export const TTS_VOICES = [
 
 export const API_ENDPOINTS = {
   models: '/v1/models',
-  chatCompletions: '/v1/chat/completions',
-  realtime: '/v1/realtime?model=gpt-realtime',
+  chatCompletions: '/chat/completions',
+  realtime: '?model=gpt-realtime',
   transcriptions: '/v1/audio/transcriptions',
   speech: '/v1/audio/speech'
 }

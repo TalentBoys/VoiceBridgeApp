@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { AlertCircle, Info, Volume2, VolumeX, Radio, ArrowRightLeft } from 'lucide-react'
+import { AlertCircle, Info, Volume2, VolumeX, Radio, ArrowRightLeft, ShieldOff } from 'lucide-react'
 import { useMeeting } from '../../hooks/useMeeting'
 import { useAudioCapture } from '../../hooks/useAudioCapture'
 import { useAudioPlayback } from '../../hooks/useAudioPlayback'
@@ -13,7 +13,7 @@ import { api } from '../../lib/tauri-bridge'
 import { useTranslation } from '../../i18n'
 
 export function MeetingView() {
-  const { settings } = useSettingsStore()
+  const { settings, updateSettings } = useSettingsStore()
   const { devices, outputDevices, hasVirtualDevice, systemAudioDevice, virtualDevices, virtualOutputDevices } = useAudioDevices()
   const { t } = useTranslation()
 
@@ -39,6 +39,9 @@ export function MeetingView() {
   const [enableTTS, setEnableTTS] = useState(settings.audio.enableTTS)
   const enableTTSRef = useRef(enableTTS)
   enableTTSRef.current = enableTTS
+
+  // Local noise gate threshold, initialized from global settings
+  const [noiseGate, setNoiseGate] = useState(settings.audio.noiseGateThreshold)
 
   // Local language pair, initialized from global settings
   const [sourceLang, setSourceLang] = useState(settings.translation.sourceLanguage)
@@ -66,6 +69,7 @@ export function MeetingView() {
   const { setMuted: setCaptureMuted } = useAudioCapture({
     deviceId,
     sampleRate: settings.audio.sampleRate,
+    noiseGateThreshold: noiseGate,
     onAudioLevel: setAudioLevel,
     enabled: isRecording && sessionState === 'connected'
   })
@@ -167,6 +171,28 @@ export function MeetingView() {
           {enableTTS ? t('meeting.ttsOn') : t('meeting.ttsOff')}
         </button>
 
+        {/* Noise gate slider */}
+        <div className="flex items-center gap-1.5">
+          <ShieldOff size={14} className="text-muted-foreground shrink-0" />
+          <input
+            type="range"
+            min={0}
+            max={0.1}
+            step={0.001}
+            value={noiseGate}
+            onChange={(e) => {
+              const v = Number(e.target.value)
+              setNoiseGate(v)
+              updateSettings({ audio: { ...settings.audio, noiseGateThreshold: v } })
+            }}
+            className="w-20 h-1.5 accent-primary"
+            title={t('meeting.noiseGate')}
+          />
+          <span className="text-[10px] text-muted-foreground font-mono w-8">
+            {noiseGate.toFixed(3)}
+          </span>
+        </div>
+
         {/* Mirror output to virtual device (Teams/Zoom) */}
         {outputDevices.length > 0 && (
           <div className="flex items-center gap-2">
@@ -248,6 +274,7 @@ export function MeetingView() {
         isPaused={isPaused}
         sessionState={sessionState}
         audioLevel={audioLevel}
+        noiseGateThreshold={noiseGate}
         duration={duration}
         onStart={() => startMeeting({ sourceLanguage: sourceLang, targetLanguage: targetLang })}
         onStop={stopMeeting}

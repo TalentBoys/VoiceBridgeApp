@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Eye, EyeOff, FolderOpen } from 'lucide-react'
+import { ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, FolderOpen, RefreshCw } from 'lucide-react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useAudioDevices } from '../../hooks/useAudioDevices'
@@ -21,11 +21,13 @@ const DISPLAY_LANGUAGE_OPTIONS: Array<{ value: string; label: string }> = [
 
 export function SettingsView() {
   const { settings, loaded, loadSettings, updateSettings } = useSettingsStore()
-  const { devices, hasVirtualDevice, virtualDevices } = useAudioDevices()
+  const { devices, hasVirtualDevice, virtualDevices, refresh: refreshDevices, loading: devicesLoading } = useAudioDevices()
   const { t, setLocale } = useTranslation()
 
   // Toggle visibility of the API key field
   const [showApiKey, setShowApiKey] = useState(false)
+  // Toggle visibility of the system audio setup guide
+  const [showSystemAudioGuide, setShowSystemAudioGuide] = useState(false)
 
   useEffect(() => {
     if (!loaded) {
@@ -77,18 +79,32 @@ export function SettingsView() {
 
         {/* API Settings */}
         <Section title={t('settings.sections.api')}>
-          <Field label={t('settings.api.baseUrl')}>
+          <Field label={t('settings.api.realtimeUrl')}>
             <input
               type="text"
-              value={settings.api.baseUrl}
+              value={settings.api.realtimeUrl}
               onChange={(e) =>
-                updateSettings({ api: { ...settings.api, baseUrl: e.target.value } })
+                updateSettings({ api: { ...settings.api, realtimeUrl: e.target.value } })
               }
               className="input-field"
-              placeholder={t('settings.api.baseUrlPlaceholder')}
+              placeholder={t('settings.api.realtimeUrlPlaceholder')}
             />
             <p className="text-xs text-muted-foreground mt-1">
-              {t('settings.api.baseUrlDesc')}
+              {t('settings.api.realtimeUrlDesc')}
+            </p>
+          </Field>
+          <Field label={t('settings.api.fallbackUrl')}>
+            <input
+              type="text"
+              value={settings.api.fallbackUrl}
+              onChange={(e) =>
+                updateSettings({ api: { ...settings.api, fallbackUrl: e.target.value } })
+              }
+              className="input-field"
+              placeholder={t('settings.api.fallbackUrlPlaceholder')}
+            />
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.api.fallbackUrlDesc')}
             </p>
           </Field>
           <Field label={t('settings.api.apiKey')}>
@@ -182,6 +198,7 @@ export function SettingsView() {
         {/* Audio Settings */}
         <Section title={t('settings.sections.audio')}>
           <Field label={t('settings.audio.inputDevice')}>
+            <div className="flex items-center gap-2">
             <select
               value={settings.audio.inputDeviceId}
               onChange={(e) =>
@@ -189,7 +206,7 @@ export function SettingsView() {
                   audio: { ...settings.audio, inputDeviceId: e.target.value }
                 })
               }
-              className="input-field"
+              className="input-field flex-1"
             >
               <option value="">{t('settings.audio.autoSelect')}</option>
               {devices.map((d) => {
@@ -212,6 +229,16 @@ export function SettingsView() {
                 )
               })}
             </select>
+            <button
+              type="button"
+              onClick={refreshDevices}
+              disabled={devicesLoading}
+              className="p-2 rounded-md border border-border hover:bg-accent text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+              title={t('settings.audio.refreshDevices')}
+            >
+              <RefreshCw size={16} className={devicesLoading ? 'animate-spin' : ''} />
+            </button>
+            </div>
             {hasVirtualDevice && !settings.audio.inputDeviceId && (
               <p className="text-xs text-blue-600 mt-1">
                 {t('settings.audio.virtualDeviceDetected', {
@@ -233,6 +260,65 @@ export function SettingsView() {
               </p>
             )}
           </Field>
+          {/* System Audio Setup Guide */}
+          <div className="rounded-lg border border-border overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowSystemAudioGuide(!showSystemAudioGuide)}
+              className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-muted-foreground hover:text-foreground hover:bg-accent/50 transition-colors"
+            >
+              {showSystemAudioGuide
+                ? <ChevronDown className="w-4 h-4 shrink-0" />
+                : <ChevronRight className="w-4 h-4 shrink-0" />}
+              <span className="font-medium">{t('settings.audio.systemAudioGuide.title')}</span>
+            </button>
+            {showSystemAudioGuide && (
+              <div className="px-4 pb-4 pt-1 space-y-3 text-sm border-t border-border bg-muted/30">
+                <p className="text-muted-foreground">{t('settings.audio.systemAudioGuide.intro')}</p>
+
+                <div className="space-y-1">
+                  <p className="font-medium text-foreground">{t('settings.audio.systemAudioGuide.step1Title')}</p>
+                  <p className="text-muted-foreground">{t('settings.audio.systemAudioGuide.step1Desc')}</p>
+                  <a
+                    href={t('settings.audio.systemAudioGuide.step1Link')}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-blue-500 hover:text-blue-600 hover:underline text-xs"
+                  >
+                    existential.audio/blackhole <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+
+                <div className="space-y-1">
+                  <p className="font-medium text-foreground">{t('settings.audio.systemAudioGuide.step2Title')}</p>
+                  <ol className="list-decimal list-inside space-y-0.5 text-muted-foreground">
+                    <li>{t('settings.audio.systemAudioGuide.step2Desc1')}</li>
+                    <li>{t('settings.audio.systemAudioGuide.step2Desc2')}</li>
+                    <li>{t('settings.audio.systemAudioGuide.step2Desc3')}</li>
+                    <li>{t('settings.audio.systemAudioGuide.step2Desc4')}</li>
+                  </ol>
+                </div>
+
+                <div className="space-y-1">
+                  <p className="font-medium text-foreground">{t('settings.audio.systemAudioGuide.step3Title')}</p>
+                  <ol className="list-decimal list-inside space-y-0.5 text-muted-foreground">
+                    <li>{t('settings.audio.systemAudioGuide.step3Desc1')}</li>
+                    <li>{t('settings.audio.systemAudioGuide.step3Desc2')}</li>
+                    <li>{t('settings.audio.systemAudioGuide.step3Desc3')}</li>
+                  </ol>
+                </div>
+
+                <div className="space-y-1">
+                  <p className="font-medium text-foreground">{t('settings.audio.systemAudioGuide.step4Title')}</p>
+                  <p className="text-muted-foreground">{t('settings.audio.systemAudioGuide.step4Desc')}</p>
+                </div>
+
+                <p className="text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 rounded px-2 py-1.5">
+                  {t('settings.audio.systemAudioGuide.note')}
+                </p>
+              </div>
+            )}
+          </div>
           <Field label={t('settings.audio.sampleRate')}>
             <select
               value={settings.audio.sampleRate}
@@ -248,6 +334,29 @@ export function SettingsView() {
               <option value={44100}>44100 Hz</option>
               <option value={48000}>48000 Hz</option>
             </select>
+          </Field>
+          <Field label={t('settings.audio.noiseGate')}>
+            <div className="flex items-center gap-3">
+              <input
+                type="range"
+                min={0}
+                max={0.1}
+                step={0.001}
+                value={settings.audio.noiseGateThreshold}
+                onChange={(e) =>
+                  updateSettings({
+                    audio: { ...settings.audio, noiseGateThreshold: Number(e.target.value) }
+                  })
+                }
+                className="flex-1 h-2 accent-primary"
+              />
+              <span className="text-xs text-muted-foreground w-12 text-right font-mono">
+                {settings.audio.noiseGateThreshold.toFixed(3)}
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.audio.noiseGateDesc')}
+            </p>
           </Field>
         </Section>
 

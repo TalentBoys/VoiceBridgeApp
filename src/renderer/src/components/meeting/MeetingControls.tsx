@@ -12,6 +12,7 @@ interface MeetingControlsProps {
   isPaused: boolean
   sessionState: 'disconnected' | 'connecting' | 'connected' | 'error'
   audioLevel: number
+  noiseGateThreshold: number
   duration: number
   onStart: () => void
   onStop: () => void
@@ -24,6 +25,7 @@ export function MeetingControls({
   isPaused,
   sessionState,
   audioLevel,
+  noiseGateThreshold,
   duration,
   onStart,
   onStop,
@@ -41,7 +43,7 @@ export function MeetingControls({
           <StatusBadge
             status={isRecording ? (isPaused ? 'paused' : 'recording') : sessionState}
           />
-          {isRecording && <AudioLevelMeter level={audioLevel} bars={15} />}
+          {isRecording && <AudioLevelMeter level={audioLevel} bars={15} threshold={noiseGateThreshold} />}
           {isRecording && (
             <span className="text-sm font-mono text-muted-foreground">
               {formatDuration(duration)}

@@ -10,9 +10,9 @@ pub async fn realtime_connect(
     realtime_state: State<'_, RealtimeState>,
     settings_state: State<'_, SettingsState>,
 ) -> Result<bool, String> {
-    let (base_url, api_key) = {
+    let (realtime_url, api_key) = {
         let s = settings_state.inner.lock().map_err(|e| e.to_string())?;
-        (s.api.base_url.clone(), s.api.api_key.clone())
+        (s.api.realtime_url.clone(), s.api.api_key.clone())
     };
 
     let source_language = config.get("sourceLanguage").and_then(|v| v.as_str()).unwrap_or("en").to_string();
@@ -23,7 +23,7 @@ pub async fn realtime_connect(
     crate::services::realtime::connect(
         realtime_state.cloned(),
         app,
-        &base_url,
+        &realtime_url,
         &api_key,
         &source_language,
         &target_language,
@@ -71,9 +71,14 @@ pub async fn realtime_start_native_capture(
     app: AppHandle,
     realtime_state: State<'_, RealtimeState>,
     audio_recorder: State<'_, AudioRecorderState>,
+    settings_state: State<'_, SettingsState>,
 ) -> Result<bool, String> {
+    let noise_gate_threshold = {
+        let s = settings_state.inner.lock().map_err(|e| e.to_string())?;
+        s.audio.noise_gate_threshold
+    };
     let rt = tokio::runtime::Handle::current();
-    crate::services::audio_input::start(&device_name, realtime_state.cloned(), &audio_recorder, rt, app)?;
+    crate::services::audio_input::start(&device_name, realtime_state.cloned(), &audio_recorder, rt, app, noise_gate_threshold)?;
     Ok(true)
 }
 

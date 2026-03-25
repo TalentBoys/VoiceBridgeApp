@@ -12,9 +12,12 @@
     "language": "语言"
   },
   "api": {
-    "baseUrl": "API 地址",
-    "baseUrlDesc": "SAP AI Core Proxy 服务地址",
-    "baseUrlPlaceholder": "http://localhost:3000",
+    "realtimeUrl": "实时 API 地址",
+    "realtimeUrlDesc": "GPT Realtime API 的 WebSocket 地址（OpenAI 兼容协议）",
+    "realtimeUrlPlaceholder": "ws://localhost:3000/openai/v1/realtime",
+    "fallbackUrl": "备用 API 地址",
+    "fallbackUrlDesc": "用于备用翻译和摘要的 HTTP 地址（Gemini 兼容协议）",
+    "fallbackUrlPlaceholder": "http://localhost:9988/google/v1beta",
     "apiKey": "API 密钥",
     "apiKeyDesc": "可选。远程 API 端点需要密钥，本地服务无需配置。",
     "apiKeyPlaceholder": "输入 API 密钥",
@@ -30,8 +33,11 @@
   "audio": {
     "inputDevice": "输入设备",
     "inputDeviceDesc": "选择音频输入设备",
+    "refreshDevices": "刷新设备列表",
     "sampleRate": "采样率",
     "sampleRateDesc": "音频采样率（Hz）",
+    "noiseGate": "降噪阈值",
+    "noiseGateDesc": "低于此值的音频将被忽略。增大可过滤背景噪音，设为 0 则禁用。",
     "virtualDeviceTip": "虚拟设备",
     "noDevice": "无可用设备",
     "autoSelect": "自动选择",
@@ -40,7 +46,28 @@
     "usingVirtualDevice": "当前使用虚拟设备，将捕获系统/应用音频。",
     "usingPhysicalMic": "当前使用物理麦克风录音。",
     "ttsModelFast": "TTS-1 (快速)",
-    "ttsModelHd": "TTS-1-HD (高质量)"
+    "ttsModelHd": "TTS-1-HD (高质量)",
+    "systemAudioGuide": {
+      "title": "如何捕获系统/应用音频",
+      "toggle": "查看设置教程",
+      "toggleHide": "收起教程",
+      "intro": "要将系统声音（如 Teams/Zoom 会议音频）作为输入，需要安装虚拟音频驱动并在 macOS 中创建多输出设备。",
+      "step1Title": "第 1 步：安装 BlackHole",
+      "step1Desc": "从官网下载并安装 BlackHole 2ch（免费开源虚拟音频驱动）。",
+      "step1Link": "https://existential.audio/blackhole/",
+      "step2Title": "第 2 步：创建多输出设备",
+      "step2Desc1": "打开「音频 MIDI 设置」（在 Spotlight 中搜索 \"Audio MIDI Setup\" 或从「应用程序 → 实用工具」打开）。",
+      "step2Desc2": "点击左下角「+」按钮，选择「创建多输出设备」。",
+      "step2Desc3": "勾选你的扬声器/耳机（如 MacBook Pro Speakers）和 BlackHole 2ch。",
+      "step2Desc4": "确保扬声器/耳机排在第一位（可拖动调整顺序），并勾选其「漂移校正」。",
+      "step3Title": "第 3 步：设为系统输出",
+      "step3Desc1": "打开「系统设置 → 声音 → 输出」。",
+      "step3Desc2": "选择刚创建的「多输出设备」作为系统音频输出。",
+      "step3Desc3": "这样系统声音会同时输出到扬声器和 BlackHole。",
+      "step4Title": "第 4 步：在 VoiceBridge 中选择",
+      "step4Desc": "在上方「输入设备」中选择 BlackHole 2ch。VoiceBridge 将捕获系统播放的所有音频。",
+      "note": "注意：使用多输出设备时，系统音量控制可能不可用。你可以在应用内调节音量，或使用支持音量控制的替代方案（如 Loopback）。"
+    }
   },
   "tts": {
     "enable": "启用语音合成",

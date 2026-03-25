@@ -44,6 +44,7 @@ export interface AppSettings {
   audio: {
     inputDeviceId: string
     sampleRate: number
+    noiseGateThreshold: number
     enableTTS: boolean
     ttsVoice: string
     ttsModel: 'tts-1' | 'tts-1-hd'
@@ -57,7 +58,8 @@ export interface AppSettings {
     translation: string
   }
   api: {
-    baseUrl: string
+    realtimeUrl: string
+    fallbackUrl: string
     apiKey: string
   }
   meeting: {

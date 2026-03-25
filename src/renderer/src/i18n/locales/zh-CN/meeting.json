@@ -19,6 +19,7 @@
   "micHint": "当前使用麦克风录音。如需捕获系统音频，可在「设置」中切换到",
   "audioInput": "音频输入",
   "systemAudio": "捕获系统音频",
+  "noiseGate": "降噪阈值：低于此值的音频将被过滤",
   "controls": {
     "start": "开始会议",
     "stop": "结束会议",

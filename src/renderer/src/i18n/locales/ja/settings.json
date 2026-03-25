@@ -12,9 +12,12 @@
     "language": "言語"
   },
   "api": {
-    "baseUrl": "API URL",
-    "baseUrlDesc": "SAP AI Core Proxy サービスURL",
-    "baseUrlPlaceholder": "http://localhost:3000",
+    "realtimeUrl": "リアルタイム API URL",
+    "realtimeUrlDesc": "GPT Realtime API の WebSocket URL（OpenAI 互換プロトコル）",
+    "realtimeUrlPlaceholder": "ws://localhost:3000/openai/v1/realtime",
+    "fallbackUrl": "フォールバック API URL",
+    "fallbackUrlDesc": "フォールバック翻訳と要約用の HTTP URL（Gemini 互換プロトコル）",
+    "fallbackUrlPlaceholder": "http://localhost:9988/google/v1beta",
     "apiKey": "API キー",
     "apiKeyDesc": "任意。リモートAPIエンドポイントに必要です。ローカルホストの場合は空のままにしてください。",
     "apiKeyPlaceholder": "API キーを入力",
@@ -30,8 +33,11 @@
   "audio": {
     "inputDevice": "入力デバイス",
     "inputDeviceDesc": "オーディオ入力デバイスを選択",
+    "refreshDevices": "デバイスリストを更新",
     "sampleRate": "サンプルレート",
     "sampleRateDesc": "オーディオサンプルレート（Hz）",
+    "noiseGate": "ノイズゲート閾値",
+    "noiseGateDesc": "この値以下の音声は無視されます。背景ノイズを除去するには値を上げ、0 で無効化。",
     "virtualDeviceTip": "仮想デバイス",
     "noDevice": "利用可能なデバイスなし",
     "autoSelect": "自動選択",
@@ -40,7 +46,28 @@
     "usingVirtualDevice": "仮想デバイスを使用中、システム/アプリのオーディオをキャプチャします。",
     "usingPhysicalMic": "物理マイクで録音中。",
     "ttsModelFast": "TTS-1（高速）",
-    "ttsModelHd": "TTS-1-HD（高品質）"
+    "ttsModelHd": "TTS-1-HD（高品質）",
+    "systemAudioGuide": {
+      "title": "システム/アプリの音声をキャプチャする方法",
+      "toggle": "セットアップガイドを表示",
+      "toggleHide": "ガイドを非表示",
+      "intro": "システムサウンド（Teams/Zoom会議の音声など）を入力として使用するには、仮想オーディオドライバをインストールし、macOSでマルチ出力デバイスを作成する必要があります。",
+      "step1Title": "ステップ 1：BlackHole をインストール",
+      "step1Desc": "BlackHole 2ch（無料のオープンソース仮想オーディオドライバ）をダウンロードしてインストールします。",
+      "step1Link": "https://existential.audio/blackhole/",
+      "step2Title": "ステップ 2：マルチ出力デバイスを作成",
+      "step2Desc1": "Audio MIDI 設定を開きます（Spotlightで「Audio MIDI Setup」と検索するか、アプリケーション → ユーティリティから開きます）。",
+      "step2Desc2": "左下の「+」ボタンをクリックし、「マルチ出力デバイスを作成」を選択します。",
+      "step2Desc3": "スピーカー/ヘッドフォン（例：MacBook Pro Speakers）と BlackHole 2ch の両方にチェックを入れます。",
+      "step2Desc4": "スピーカー/ヘッドフォンが最初に表示されていることを確認し（ドラッグで並び替え）、「ドリフト補正」を有効にします。",
+      "step3Title": "ステップ 3：システム出力に設定",
+      "step3Desc1": "システム設定 → サウンド → 出力 を開きます。",
+      "step3Desc2": "作成したマルチ出力デバイスを選択します。",
+      "step3Desc3": "システム音声がスピーカーと BlackHole の両方に送信されるようになります。",
+      "step4Title": "ステップ 4：VoiceBridge で選択",
+      "step4Desc": "上の「入力デバイス」で BlackHole 2ch を選択してください。VoiceBridge がすべてのシステム音声をキャプチャします。",
+      "note": "注意：マルチ出力デバイス使用時、システムの音量調整が効かない場合があります。各アプリ内で音量を調整するか、音量制御に対応した Loopback などの代替ソフトをご利用ください。"
+    }
   },
   "tts": {
     "enable": "音声合成を有効化",

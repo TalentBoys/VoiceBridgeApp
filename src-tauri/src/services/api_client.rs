@@ -97,7 +97,7 @@ pub async fn translate_text(
 
     let client = create_http_client(api_key)?;
     let resp = client
-        .post(format!("{}/v1/chat/completions", base_url))
+        .post(format!("{}/chat/completions", base_url))
         .json(&ChatRequest {
             model: model.to_string(),
             messages,
@@ -208,7 +208,7 @@ pub async fn generate_summary(
 ) -> Result<serde_json::Value, String> {
     let client = create_http_client(api_key)?;
     let resp = client
-        .post(format!("{}/v1/chat/completions", base_url))
+        .post(format!("{}/chat/completions", base_url))
         .json(&ChatRequest {
             model: model.to_string(),
             messages: vec![

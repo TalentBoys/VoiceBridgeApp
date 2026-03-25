@@ -12,9 +12,12 @@
     "language": "Language"
   },
   "api": {
-    "baseUrl": "API URL",
-    "baseUrlDesc": "SAP AI Core Proxy service URL",
-    "baseUrlPlaceholder": "http://localhost:3000",
+    "realtimeUrl": "Realtime API URL",
+    "realtimeUrlDesc": "WebSocket URL for GPT Realtime API (OpenAI-compatible)",
+    "realtimeUrlPlaceholder": "ws://localhost:3000/openai/v1/realtime",
+    "fallbackUrl": "Fallback API URL",
+    "fallbackUrlDesc": "HTTP URL for fallback translation and summary (Gemini-compatible)",
+    "fallbackUrlPlaceholder": "http://localhost:9988/google/v1beta",
     "apiKey": "API Key",
     "apiKeyDesc": "Optional. Required for remote API endpoints. Leave empty for localhost.",
     "apiKeyPlaceholder": "Enter API key",
@@ -30,8 +33,11 @@
   "audio": {
     "inputDevice": "Input Device",
     "inputDeviceDesc": "Select audio input device",
+    "refreshDevices": "Refresh device list",
     "sampleRate": "Sample Rate",
     "sampleRateDesc": "Audio sample rate (Hz)",
+    "noiseGate": "Noise Gate Threshold",
+    "noiseGateDesc": "Audio below this level is ignored. Increase to filter background noise; set to 0 to disable.",
     "virtualDeviceTip": "Virtual Device",
     "noDevice": "No device available",
     "autoSelect": "Auto Select",
@@ -40,7 +46,28 @@
     "usingVirtualDevice": "Using virtual device, capturing system/app audio.",
     "usingPhysicalMic": "Using physical microphone for recording.",
     "ttsModelFast": "TTS-1 (Fast)",
-    "ttsModelHd": "TTS-1-HD (High Quality)"
+    "ttsModelHd": "TTS-1-HD (High Quality)",
+    "systemAudioGuide": {
+      "title": "How to Capture System/App Audio",
+      "toggle": "View setup guide",
+      "toggleHide": "Hide guide",
+      "intro": "To use system sound (e.g. Teams/Zoom meeting audio) as input, you need to install a virtual audio driver and create a Multi-Output Device in macOS.",
+      "step1Title": "Step 1: Install BlackHole",
+      "step1Desc": "Download and install BlackHole 2ch (free, open-source virtual audio driver).",
+      "step1Link": "https://existential.audio/blackhole/",
+      "step2Title": "Step 2: Create a Multi-Output Device",
+      "step2Desc1": "Open Audio MIDI Setup (search \"Audio MIDI Setup\" in Spotlight, or find it in Applications → Utilities).",
+      "step2Desc2": "Click the \"+\" button at the bottom left and select \"Create Multi-Output Device\".",
+      "step2Desc3": "Check both your speakers/headphones (e.g. MacBook Pro Speakers) and BlackHole 2ch.",
+      "step2Desc4": "Make sure your speakers/headphones are listed first (drag to reorder) and enable \"Drift Correction\" for them.",
+      "step3Title": "Step 3: Set as System Output",
+      "step3Desc1": "Open System Settings → Sound → Output.",
+      "step3Desc2": "Select the Multi-Output Device you just created.",
+      "step3Desc3": "System audio will now be sent to both your speakers and BlackHole.",
+      "step4Title": "Step 4: Select in VoiceBridge",
+      "step4Desc": "Choose BlackHole 2ch as the Input Device above. VoiceBridge will capture all system audio.",
+      "note": "Note: When using a Multi-Output Device, the system volume control may not work. You can adjust volume within individual apps, or use an alternative like Loopback that supports volume control."
+    }
   },
   "tts": {
     "enable": "Enable Text to Speech",
