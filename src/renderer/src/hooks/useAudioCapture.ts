@@ -244,7 +244,7 @@ export function useAudioCapture({
           }
           // Noise gate only affects UI level display
           const displayLevel = level > noiseGateThresholdRef.current ? level : 0
-          onAudioLevel(displayLevel)
+          onAudioLevelRef.current(displayLevel)
         }
       }
 
@@ -258,7 +258,7 @@ export function useAudioCapture({
         onErrorRef.current(`麦克风启动失败: ${message}`)
       }
     }
-  }, [sessionId, deviceId, sampleRate, onAudioLevel, echoCancellation])
+  }, [sessionId, deviceId, sampleRate, echoCancellation])
 
   const stopCapture = useCallback(() => {
     // Stop native capture if it was used

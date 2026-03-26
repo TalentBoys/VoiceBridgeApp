@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use chrono;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +56,10 @@ pub struct MeetingStoreState {
     pub data_dir: Mutex<PathBuf>,
     /// ID of the currently active (recording) meeting, if any.
     pub active_meeting_id: Mutex<Option<String>>,
+    /// Serializes read-modify-write operations on meeting JSON files to prevent
+    /// concurrent writes from overwriting each other (e.g. append_entry racing
+    /// with meeting_stop).
+    write_lock: Mutex<()>,
 }
 
 impl MeetingStoreState {
@@ -67,6 +72,7 @@ impl MeetingStoreState {
         Self {
             data_dir: Mutex::new(data_dir),
             active_meeting_id: Mutex::new(None),
+            write_lock: Mutex::new(()),
         }
     }
 
@@ -142,7 +148,14 @@ impl MeetingStoreState {
 
     /// Append a transcript entry to the active meeting file.
     pub fn append_entry(&self, entry: &TranscriptEntry) -> Result<(), String> {
-        let id = self.get_active_id().ok_or("No active meeting")?;
+        let _lock = self.write_lock.lock().map_err(|e| e.to_string())?;
+        let id = match self.get_active_id() {
+            Some(id) => id,
+            None => {
+                log::debug!("append_entry: no active meeting, skipping");
+                return Ok(());
+            }
+        };
         let mut meeting = self.load(&id)?.ok_or("Active meeting file not found")?;
         meeting.entries.push(entry.clone());
         self.save(&meeting)
@@ -150,7 +163,14 @@ impl MeetingStoreState {
 
     /// Update a transcript entry's translated text by entry ID in the active meeting file.
     pub fn update_entry_translation(&self, entry_id: &str, translated_text: &str) -> Result<(), String> {
-        let id = self.get_active_id().ok_or("No active meeting")?;
+        let _lock = self.write_lock.lock().map_err(|e| e.to_string())?;
+        let id = match self.get_active_id() {
+            Some(id) => id,
+            None => {
+                log::debug!("update_entry_translation: no active meeting, skipping");
+                return Ok(());
+            }
+        };
         let mut meeting = self.load(&id)?.ok_or("Active meeting file not found")?;
         if let Some(entry) = meeting.entries.iter_mut().find(|e| e.id == entry_id) {
             entry.translated_text = translated_text.to_string();
@@ -163,5 +183,25 @@ impl MeetingStoreState {
         let mut meeting = self.load(id)?.ok_or(format!("Meeting not found: {}", id))?;
         meeting.speaker_map = Some(speaker_map);
         self.save(&meeting)
+    }
+
+    /// Atomically finalize a meeting: load the latest file, set completed status,
+    /// end time, and audio path, then save — all under the write lock so no
+    /// concurrent append_entry can interleave.
+    pub fn stop_and_finalize(&self, id: &str, audio_path: Option<String>) -> Result<Option<MeetingRecord>, String> {
+        let _lock = self.write_lock.lock().map_err(|e| e.to_string())?;
+        if let Some(mut meeting) = self.load(id)? {
+            meeting.status = "completed".to_string();
+            meeting.end_time = Some(chrono::Utc::now().to_rfc3339());
+            if let Some(path) = audio_path {
+                meeting.audio_file_path = Some(path);
+            }
+            self.save(&meeting)?;
+            self.set_active(None);
+            Ok(Some(meeting))
+        } else {
+            self.set_active(None);
+            Ok(None)
+        }
     }
 }

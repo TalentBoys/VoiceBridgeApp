@@ -62,22 +62,16 @@ pub fn meeting_stop(
     state: State<'_, MeetingStoreState>,
     audio_recorder: State<'_, AudioRecorderState>,
 ) -> Result<Option<MeetingRecord>, String> {
-    // Stop recording first
-    let audio_path = audio_recorder.stop_recording();
+    // Stop recording first (outside the write lock — no contention with JSON ops)
+    let audio_path = audio_recorder.stop_recording()
+        .map(|p| p.to_string_lossy().to_string());
 
-    if let Some(mut meeting) = state.load(&id)? {
-        meeting.status = "completed".to_string();
-        meeting.end_time = Some(chrono::Utc::now().to_rfc3339());
-        if let Some(path) = audio_path {
-            meeting.audio_file_path = Some(path.to_string_lossy().to_string());
-        }
-        state.save(&meeting)?;
-        state.set_active(None);
-        log::info!("Meeting stopped: {}", id);
-        Ok(Some(meeting))
-    } else {
-        Ok(None)
-    }
+    // Atomically finalize: load latest file, update status/endTime/audioPath, save,
+    // then clear active — all under the write lock so concurrent append_entry calls
+    // cannot interleave and overwrite the finalized data.
+    let result = state.stop_and_finalize(&id, audio_path)?;
+    log::info!("Meeting stopped: {}", id);
+    Ok(result)
 }
 
 #[tauri::command]

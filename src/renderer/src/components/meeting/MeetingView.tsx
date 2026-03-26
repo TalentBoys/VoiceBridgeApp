@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { AlertCircle, Volume2, VolumeX, Bot, MessageSquareText, ShieldOff, Headphones, Mic, Monitor, ToggleLeft, ToggleRight } from 'lucide-react'
+import { AlertCircle, Volume2, VolumeX, Bot, MessageSquareText, ShieldOff, Headphones, Mic, Monitor, ToggleLeft, ToggleRight, Bug } from 'lucide-react'
 import { useMeeting } from '../../hooks/useMeeting'
 import { useAudioCapture } from '../../hooks/useAudioCapture'
 import { useAudioPlayback } from '../../hooks/useAudioPlayback'
@@ -78,6 +78,24 @@ export function MeetingView() {
   // Custom TTS must be configured for interpretation mode
   const ttsConfigured = Boolean(settings.api.ttsUrl)
 
+  // Debug log panel
+  const [showDebug, setShowDebug] = useState(false)
+  const debugLogsRef = useRef<Array<{ time: string; msg: string }>>([])
+  const [debugLogs, setDebugLogs] = useState<Array<{ time: string; msg: string }>>([])
+  const debugLog = useCallback((msg: string) => {
+    const entry = { time: new Date().toLocaleTimeString('en', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3 } as Intl.DateTimeFormatOptions), msg }
+    debugLogsRef.current = [...debugLogsRef.current.slice(-200), entry]
+    setDebugLogs([...debugLogsRef.current])
+  }, [])
+  const debugLogRef = useRef(debugLog)
+  debugLogRef.current = debugLog
+  const debugPanelRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (debugPanelRef.current) {
+      debugPanelRef.current.scrollTop = debugPanelRef.current.scrollHeight
+    }
+  }, [debugLogs])
+
   // TTS queue for interpretation mode
   const ttsSentRef = useRef<Set<string>>(new Set())
   const ttsQueueRef = useRef<Array<{ id: string; audioPromise: Promise<string> }>>([])
@@ -95,24 +113,34 @@ export function MeetingView() {
   }, [meetingModeEnabled, interpModeEnabled, meetingInputDeviceId, interpOutputDeviceId])
 
   // Meeting mode audio capture
+  const meetingCaptureEnabled = isRecording && meetingModeEnabled && meetingSession.sessionState === 'connected'
   const { setMuted: setMeetingCaptureMuted } = useAudioCapture({
     sessionId: 'meeting',
     deviceId: meetingInputDeviceId,
     sampleRate: settings.audio.sampleRate,
     noiseGateThreshold: noiseGate,
     onAudioLevel: meetingSession.setAudioLevel,
-    enabled: isRecording && meetingModeEnabled && meetingSession.sessionState === 'connected'
+    enabled: meetingCaptureEnabled
   })
 
   // Interpretation mode audio capture
+  const interpCaptureEnabled = isRecording && interpModeEnabled && interpSession.sessionState === 'connected'
   const { setMuted: setInterpCaptureMuted } = useAudioCapture({
     sessionId: 'interpretation',
     deviceId: interpInputDeviceId,
     sampleRate: settings.audio.sampleRate,
     noiseGateThreshold: noiseGate,
     onAudioLevel: interpSession.setAudioLevel,
-    enabled: isRecording && interpModeEnabled && interpSession.sessionState === 'connected'
+    enabled: interpCaptureEnabled
   })
+
+  // Debug: track audio capture enabled state
+  useEffect(() => {
+    debugLogRef.current(`[capture] meeting: enabled=${meetingCaptureEnabled} (recording=${isRecording}, mode=${meetingModeEnabled}, ws=${meetingSession.sessionState})`)
+  }, [meetingCaptureEnabled, isRecording, meetingModeEnabled, meetingSession.sessionState])
+  useEffect(() => {
+    debugLogRef.current(`[capture] interp: enabled=${interpCaptureEnabled} (recording=${isRecording}, mode=${interpModeEnabled}, ws=${interpSession.sessionState})`)
+  }, [interpCaptureEnabled, isRecording, interpModeEnabled, interpSession.sessionState])
 
   // Mute captures when paused
   const isPaused = meetingSession.isPaused
@@ -120,6 +148,54 @@ export function MeetingView() {
     setMeetingCaptureMuted(isPaused)
     setInterpCaptureMuted(isPaused)
   }, [isPaused, setMeetingCaptureMuted, setInterpCaptureMuted])
+
+  // Debug: monitor all realtime events for both sessions
+  useEffect(() => {
+    const unsubs: (() => void)[] = []
+
+    // Listen for Rust-side debug logs
+    unsubs.push(
+      api.realtime.onDebugLog(({ msg }) => {
+        debugLogRef.current(`[rust] ${msg}`)
+      })
+    )
+
+    for (const sid of ['meeting', 'interpretation'] as const) {
+      unsubs.push(
+        api.realtime.onStateChanged(sid, ({ state }) => {
+          debugLogRef.current(`[${sid}] state → ${state}`)
+        })
+      )
+      unsubs.push(
+        api.realtime.onOriginalTranscript(sid, ({ text }) => {
+          debugLogRef.current(`[${sid}] transcript: "${text.slice(0, 80)}"`)
+        })
+      )
+      unsubs.push(
+        api.realtime.onTranslationDelta(sid, ({ text }) => {
+          debugLogRef.current(`[${sid}] delta: "${text.slice(0, 40)}"`)
+        })
+      )
+      unsubs.push(
+        api.realtime.onTranslationDone(sid, ({ text }) => {
+          debugLogRef.current(`[${sid}] translation done: "${text.slice(0, 80)}"`)
+        })
+      )
+      unsubs.push(
+        api.realtime.onError(sid, (error) => {
+          debugLogRef.current(`[${sid}] ERROR: ${JSON.stringify(error).slice(0, 200)}`)
+        })
+      )
+      unsubs.push(
+        api.realtime.onResponseDone(sid, (data) => {
+          const d = data as Record<string, unknown>
+          const status = d?.status_details || d?.status || ''
+          debugLogRef.current(`[${sid}] response.done status=${JSON.stringify(status).slice(0, 100)}`)
+        })
+      )
+    }
+    return () => unsubs.forEach((fn) => fn())
+  }, [])
 
   // TTS playback for interpretation mode (output to selected device)
   const { playChunk, playChunkAsync, stop: stopPlayback, setMirrorDevice } = useAudioPlayback(24000)
@@ -549,7 +625,45 @@ export function MeetingView() {
             {noiseGate.toFixed(3)}
           </span>
         </div>
+
+        {/* Debug toggle */}
+        <button
+          onClick={() => setShowDebug(!showDebug)}
+          className={cn(
+            'flex items-center gap-1 px-2 py-1 rounded-full text-xs transition-colors ml-auto',
+            showDebug ? 'bg-orange-500/10 text-orange-600' : 'bg-muted text-muted-foreground hover:bg-muted/80'
+          )}
+        >
+          <Bug size={12} />
+          Debug
+        </button>
       </div>
+
+      {/* Debug Log Panel */}
+      {showDebug && (
+        <div ref={debugPanelRef} className="border-b border-border bg-black/90 text-green-400 max-h-48 overflow-y-auto font-mono text-[10px] leading-tight p-2">
+          <div className="flex justify-between items-center mb-1">
+            <span className="text-orange-400 font-bold">Debug Log</span>
+            <button onClick={() => { debugLogsRef.current = []; setDebugLogs([]) }} className="text-red-400 hover:text-red-300 text-[10px]">Clear</button>
+          </div>
+          {debugLogs.map((log, i) => (
+            <div key={i} className={cn(
+              log.msg.includes('ERROR') ? 'text-red-400' :
+              log.msg.includes('speech_') ? 'text-orange-400' :
+              log.msg.includes('[rust]') ? 'text-lime-400' :
+              log.msg.includes('state') ? 'text-yellow-400' :
+              log.msg.includes('transcript') ? 'text-cyan-400' :
+              log.msg.includes('translation') || log.msg.includes('delta') ? 'text-blue-400' :
+              log.msg.includes('capture') ? 'text-purple-400' :
+              log.msg.includes('START') ? 'text-green-300 font-bold' :
+              'text-green-400'
+            )}>
+              <span className="text-gray-500">{log.time}</span> {log.msg}
+            </div>
+          ))}
+          {debugLogs.length === 0 && <div className="text-gray-600">No events yet. Start a meeting to see debug logs.</div>}
+        </div>
+      )}
 
       {/* Transcript */}
       <TranscriptPanel
@@ -569,32 +683,41 @@ export function MeetingView() {
         noiseGateThreshold={noiseGate}
         duration={duration}
         onStart={async () => {
+          debugLogRef.current(`--- START --- meetingMode=${meetingModeEnabled} interpMode=${interpModeEnabled}`)
+          debugLogRef.current(`meetingInput=${meetingInputDeviceId} interpInput=${interpInputDeviceId}`)
           ttsSentRef.current.clear()
           ttsQueueRef.current = []
           ttsDrainingRef.current = false
           ttsGenerationRef.current++
 
           // Create meeting record
+          debugLogRef.current(`Creating meeting record...`)
           await meetingSession.startMeeting({
             sourceLanguage: meetingSourceLang,
             targetLanguage: meetingTargetLang,
           })
+          debugLogRef.current(`Meeting created, connecting sessions...`)
 
           // Connect enabled sessions
           if (meetingModeEnabled) {
+            debugLogRef.current(`Connecting meeting session: ${meetingSourceLang}→${meetingTargetLang}`)
             await meetingSession.connectSession({
               sourceLanguage: meetingSourceLang,
               targetLanguage: meetingTargetLang,
               enableTTS: false,
             })
+            debugLogRef.current(`Meeting session connected, state=${meetingSession.sessionState}`)
           }
           if (interpModeEnabled && ttsConfigured) {
+            debugLogRef.current(`Connecting interp session: ${interpSourceLang}→${interpTargetLang}`)
             await interpSession.connectSession({
               sourceLanguage: interpSourceLang,
               targetLanguage: interpTargetLang,
               enableTTS: false,
             })
+            debugLogRef.current(`Interp session connected, state=${interpSession.sessionState}`)
           }
+          debugLogRef.current(`--- START COMPLETE ---`)
         }}
         onStop={async () => {
           setIsEnding(true)

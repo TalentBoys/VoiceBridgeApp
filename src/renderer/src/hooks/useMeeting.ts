@@ -343,7 +343,7 @@ export function useMeeting(sessionId: MeetingSessionId) {
     audioLevel: session.audioLevel,
     forceFallback,
     // Per-session actions
-    setAudioLevel: (level: number) => setAudioLevel(sessionId, level),
+    setAudioLevel: useCallback((level: number) => setAudioLevel(sessionId, level), [sessionId, setAudioLevel]),
     setForceFallback,
     connectSession,
     disconnectSession,

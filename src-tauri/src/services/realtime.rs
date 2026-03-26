@@ -12,6 +12,7 @@ pub struct RealtimeSession {
         Message,
     >>,
     _task: Option<tokio::task::JoinHandle<()>>,
+    audio_chunk_count: u64,
 }
 
 /// Holds multiple named sessions (e.g. "meeting", "interpretation").
@@ -32,6 +33,11 @@ impl RealtimeState {
 fn emit_state(app: &AppHandle, session_id: &str, state: &str) {
     let event_name = format!("realtime:{}:state-changed", session_id);
     app.emit(&event_name, serde_json::json!({ "state": state })).ok();
+}
+
+/// Emit a debug log message to the frontend
+fn emit_debug(app: &AppHandle, msg: &str) {
+    app.emit("debug-log", serde_json::json!({ "msg": msg })).ok();
 }
 
 /// Map ISO 639-1 language code to a human-readable English name for prompts.
@@ -71,6 +77,7 @@ pub async fn connect(
     emit_state(&app, session_id, "connecting");
 
     log::info!("[{}] Connecting to: {}", session_id, url);
+    emit_debug(&app, &format!("[{}] Connecting to WS...", session_id));
 
     // Build WebSocket request with optional Authorization header
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -120,17 +127,25 @@ pub async fn connect(
         transcription["language"] = serde_json::json!(source_language);
     }
 
+    // Nested format per OpenAI Realtime API GA spec.
+    // turn_detection goes ONLY under audio.input (the proxy rejects it at session level).
     let mut session: serde_json::Value = serde_json::json!({
         "type": "realtime",
+        "model": "gpt-realtime",
         "instructions": instructions,
         "audio": {
             "input": {
+                "format": {
+                    "type": "audio/pcm",
+                    "rate": 24000
+                },
                 "transcription": transcription,
                 "turn_detection": {
                     "type": "server_vad",
                     "threshold": vad_threshold,
                     "silence_duration_ms": silence_duration_ms,
-                    "prefix_padding_ms": 300
+                    "prefix_padding_ms": 300,
+                    "create_response": true
                 }
             }
         }
@@ -159,7 +174,8 @@ pub async fn connect(
         .await
         .map_err(|e| format!("Failed to send session.update: {}", e))?;
 
-    log::info!("[{}] WebSocket connected, session.update sent (TTS: {}): {}", session_id, enable_tts, serde_json::to_string(&session_update).unwrap_or_default());
+    log::info!("[{}] WebSocket connected, session.update sent (TTS: {}):\n{}", session_id, enable_tts, serde_json::to_string_pretty(&session_update).unwrap_or_default());
+    emit_debug(&app, &format!("[{}] WS connected, session.update sent (TTS={})", session_id, enable_tts));
 
     // Insert session into state BEFORE spawning the reader task.
     // This prevents a race where the server's session.created arrives
@@ -172,6 +188,7 @@ pub async fn connect(
             state: "connecting".to_string(),
             tx: Some(write),
             _task: None,
+            audio_chunk_count: 0,
         });
     }
 
@@ -263,6 +280,10 @@ pub async fn send_audio_chunk(
     if let Some(ref mut session) = guard.get_mut(session_id) {
         if session.state == "connected" {
             if let Some(ref mut tx) = session.tx {
+                session.audio_chunk_count += 1;
+                if session.audio_chunk_count <= 3 || session.audio_chunk_count % 100 == 0 {
+                    log::info!("[{}] send_audio_chunk #{} (len={})", session_id, session.audio_chunk_count, base64_audio.len());
+                }
                 let event = serde_json::json!({
                     "type": "input_audio_buffer.append",
                     "audio": base64_audio
@@ -270,8 +291,14 @@ pub async fn send_audio_chunk(
                 tx.send(Message::Text(serde_json::to_string(&event).unwrap()))
                     .await
                     .map_err(|e| format!("Failed to send audio chunk: {}", e))?;
+            } else {
+                log::warn!("[{}] send_audio_chunk: session found but tx is None", session_id);
             }
+        } else {
+            log::debug!("[{}] send_audio_chunk: dropped (state={})", session_id, session.state);
         }
+    } else {
+        log::debug!("[{}] send_audio_chunk: dropped (no session in map)", session_id);
     }
     Ok(())
 }
@@ -279,19 +306,25 @@ pub async fn send_audio_chunk(
 fn route_event(app: &AppHandle, session_id: &str, event: &serde_json::Value) {
     let event_type = event.get("type").and_then(|v| v.as_str()).unwrap_or("");
 
+    // Log all incoming events for debugging
+    log::info!("[{}] << event: {}", session_id, event_type);
+
     match event_type {
         "session.created" => {
-            log::info!("[{}] Session created – now ready", session_id);
+            log::info!("[{}] session.created: {}", session_id, serde_json::to_string_pretty(event).unwrap_or_default());
+            emit_debug(app, &format!("[{}] session.created → connected", session_id));
             emit_state(app, session_id, "connected");
         }
         "session.updated" => {
-            log::info!("[{}] Session updated", session_id);
+            log::info!("[{}] Session updated: {}", session_id, serde_json::to_string_pretty(event).unwrap_or_default());
+            emit_debug(app, &format!("[{}] session.updated OK", session_id));
         }
 
         // Transcription
         "conversation.item.input_audio_transcription.completed" => {
             let transcript = event.get("transcript").and_then(|v| v.as_str()).unwrap_or("").trim();
             log::info!("[{}] Original transcript: \"{}\"", session_id, transcript);
+            emit_debug(app, &format!("[{}] RUST transcript: \"{}\"", session_id, transcript.chars().take(80).collect::<String>()));
             app.emit(&format!("realtime:{}:original-transcript", session_id), serde_json::json!({
                 "text": transcript,
                 "itemId": event.get("item_id").and_then(|v| v.as_str()).unwrap_or("")
@@ -316,6 +349,7 @@ fn route_event(app: &AppHandle, session_id: &str, event: &serde_json::Value) {
                 .and_then(|v| v.as_str())
                 .unwrap_or("").trim();
             log::info!("[{}] Translation done: \"{}\"", session_id, text);
+            emit_debug(app, &format!("[{}] RUST translation done: \"{}\"", session_id, text.chars().take(80).collect::<String>()));
             app.emit(&format!("realtime:{}:translation-done", session_id), serde_json::json!({
                 "text": text,
                 "responseId": event.get("response_id").and_then(|v| v.as_str()).unwrap_or("")
@@ -339,14 +373,23 @@ fn route_event(app: &AppHandle, session_id: &str, event: &serde_json::Value) {
         // Error
         "error" => {
             let error = event.get("error").unwrap_or(event);
-            log::error!("[{}] Realtime API error: {:?}", session_id, error);
+            log::error!("[{}] Realtime API error: {}", session_id, serde_json::to_string(error).unwrap_or_default());
+            emit_debug(app, &format!("[{}] ERROR: {}", session_id, serde_json::to_string(error).unwrap_or_default()));
             app.emit(&format!("realtime:{}:error", session_id), error).ok();
         }
 
+        // VAD events — useful for debugging
+        "input_audio_buffer.speech_started" => {
+            emit_debug(app, &format!("[{}] speech_started", session_id));
+        }
+        "input_audio_buffer.speech_stopped" => {
+            emit_debug(app, &format!("[{}] speech_stopped", session_id));
+        }
+        "input_audio_buffer.committed" => {
+            emit_debug(app, &format!("[{}] audio committed", session_id));
+        }
+
         // Silently ignored
-        "input_audio_buffer.speech_started" |
-        "input_audio_buffer.speech_stopped" |
-        "input_audio_buffer.committed" |
         "conversation.item.added" |
         "conversation.item.done" |
         "response.created" |

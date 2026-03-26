@@ -156,6 +156,10 @@ export const api = {
     onResponseDone: (sessionId: string, callback: (data: unknown) => void) => {
       return safeListener<unknown>(`realtime:${sessionId}:response-done`, callback)
     },
+
+    onDebugLog: (callback: (data: { msg: string }) => void) => {
+      return safeListener<{ msg: string }>('debug-log', callback)
+    },
   },
 
   meeting: {
