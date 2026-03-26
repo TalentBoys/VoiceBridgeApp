@@ -12,7 +12,8 @@
     "disconnected": "Disconnected",
     "error": "Error",
     "recording": "Recording",
-    "paused": "Paused"
+    "paused": "Paused",
+    "ending": "Ending"
   },
   "actions": {
     "cancel": "Cancel",

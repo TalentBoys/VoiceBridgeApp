@@ -1,4 +1,5 @@
 use futures_util::{SinkExt, StreamExt};
+use std::collections::HashMap;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::Mutex;
@@ -13,7 +14,8 @@ pub struct RealtimeSession {
     _task: Option<tokio::task::JoinHandle<()>>,
 }
 
-pub struct RealtimeState(pub Arc<Mutex<Option<RealtimeSession>>>);
+/// Holds multiple named sessions (e.g. "meeting", "interpretation").
+pub struct RealtimeState(pub Arc<Mutex<HashMap<String, RealtimeSession>>>);
 
 impl Clone for RealtimeState {
     fn clone(&self) -> Self {
@@ -27,8 +29,9 @@ impl RealtimeState {
     }
 }
 
-fn emit_state(app: &AppHandle, state: &str) {
-    app.emit("realtime:state-changed", serde_json::json!({ "state": state })).ok();
+fn emit_state(app: &AppHandle, session_id: &str, state: &str) {
+    let event_name = format!("realtime:{}:state-changed", session_id);
+    app.emit(&event_name, serde_json::json!({ "state": state })).ok();
 }
 
 /// Map ISO 639-1 language code to a human-readable English name for prompts.
@@ -49,6 +52,7 @@ fn language_display_name(code: &str) -> &str {
 pub async fn connect(
     realtime_state: RealtimeState,
     app: AppHandle,
+    session_id: &str,
     realtime_url: &str,
     api_key: &str,
     source_language: &str,
@@ -59,14 +63,14 @@ pub async fn connect(
     vad_threshold: f32,
     custom_prompt: &str,
 ) -> Result<bool, String> {
-    // Disconnect existing session
-    disconnect(realtime_state.clone()).await.ok();
+    // Disconnect existing session with this ID
+    disconnect(realtime_state.clone(), session_id).await.ok();
 
     let url = format!("{}?model=gpt-realtime", realtime_url);
 
-    emit_state(&app, "connecting");
+    emit_state(&app, session_id, "connecting");
 
-    log::info!("Connecting to: {}", url);
+    log::info!("[{}] Connecting to: {}", session_id, url);
 
     // Build WebSocket request with optional Authorization header
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -155,11 +159,26 @@ pub async fn connect(
         .await
         .map_err(|e| format!("Failed to send session.update: {}", e))?;
 
-    log::info!("WebSocket connected, session.update sent (TTS: {}): {}", enable_tts, serde_json::to_string(&session_update).unwrap_or_default());
+    log::info!("[{}] WebSocket connected, session.update sent (TTS: {}): {}", session_id, enable_tts, serde_json::to_string(&session_update).unwrap_or_default());
+
+    // Insert session into state BEFORE spawning the reader task.
+    // This prevents a race where the server's session.created arrives
+    // before the session is in the HashMap, causing state to stay "connecting"
+    // and blocking all audio from being forwarded to the WebSocket.
+    let sid = session_id.to_string();
+    {
+        let mut guard = realtime_state.0.lock().await;
+        guard.insert(sid.clone(), RealtimeSession {
+            state: "connecting".to_string(),
+            tx: Some(write),
+            _task: None,
+        });
+    }
 
     // Spawn reader task
     let app_clone = app.clone();
     let state_clone = realtime_state.clone();
+    let sid_reader = sid.clone();
     let reader_task = tokio::spawn(async move {
         while let Some(msg) = read.next().await {
             match msg {
@@ -168,21 +187,21 @@ pub async fn connect(
                         // Update stored session state when session.created is received
                         if event.get("type").and_then(|v| v.as_str()) == Some("session.created") {
                             let mut guard = state_clone.0.lock().await;
-                            if let Some(ref mut session) = *guard {
+                            if let Some(ref mut session) = guard.get_mut(&sid_reader) {
                                 session.state = "connected".to_string();
                             }
                         }
-                        route_event(&app_clone, &event);
+                        route_event(&app_clone, &sid_reader, &event);
                     }
                 }
                 Ok(Message::Close(_)) => {
-                    log::info!("WebSocket closed by server");
-                    emit_state(&app_clone, "disconnected");
+                    log::info!("[{}] WebSocket closed by server", sid_reader);
+                    emit_state(&app_clone, &sid_reader, "disconnected");
                     break;
                 }
                 Err(e) => {
-                    log::error!("WebSocket read error: {}", e);
-                    emit_state(&app_clone, "disconnected");
+                    log::error!("[{}] WebSocket read error: {}", sid_reader, e);
+                    emit_state(&app_clone, &sid_reader, "disconnected");
                     break;
                 }
                 _ => {}
@@ -190,45 +209,58 @@ pub async fn connect(
         }
         // Clean up session
         let mut guard = state_clone.0.lock().await;
-        *guard = None;
+        guard.remove(&sid_reader);
     });
 
-    let mut guard = realtime_state.0.lock().await;
-    *guard = Some(RealtimeSession {
-        state: "connecting".to_string(),
-        tx: Some(write),
-        _task: Some(reader_task),
-    });
+    // Store the reader task handle
+    {
+        let mut guard = realtime_state.0.lock().await;
+        if let Some(session) = guard.get_mut(&sid) {
+            session._task = Some(reader_task);
+        }
+    }
 
     Ok(true)
 }
 
-pub async fn disconnect(realtime_state: RealtimeState) -> Result<bool, String> {
+pub async fn disconnect(realtime_state: RealtimeState, session_id: &str) -> Result<bool, String> {
     let mut guard = realtime_state.0.lock().await;
-    if let Some(mut session) = guard.take() {
+    if let Some(mut session) = guard.remove(session_id) {
         if let Some(mut tx) = session.tx.take() {
             tx.close().await.ok();
         }
         if let Some(task) = session._task.take() {
             task.abort();
         }
-        log::info!("Realtime session disconnected");
+        log::info!("[{}] Realtime session disconnected", session_id);
     }
     Ok(true)
+}
+
+pub async fn get_state(realtime_state: &RealtimeState, session_id: &str) -> String {
+    let guard = realtime_state.0.lock().await;
+    match guard.get(session_id) {
+        Some(session) => session.state.clone(),
+        None => "disconnected".to_string(),
+    }
 }
 
 use super::audio_recorder::AudioRecorderState;
 
 pub async fn send_audio_chunk(
     realtime_state: RealtimeState,
+    session_id: &str,
     audio_recorder: &AudioRecorderState,
     base64_audio: &str,
 ) -> Result<(), String> {
-    // Fire-and-forget: record audio before WebSocket send
-    audio_recorder.write_chunk(base64_audio);
+    // Only record audio from the "meeting" session to avoid mixing
+    // interpretation audio (different mic/source) into the WAV file.
+    if session_id == "meeting" {
+        audio_recorder.write_chunk(base64_audio);
+    }
 
     let mut guard = realtime_state.0.lock().await;
-    if let Some(ref mut session) = *guard {
+    if let Some(ref mut session) = guard.get_mut(session_id) {
         if session.state == "connected" {
             if let Some(ref mut tx) = session.tx {
                 let event = serde_json::json!({
@@ -244,23 +276,23 @@ pub async fn send_audio_chunk(
     Ok(())
 }
 
-fn route_event(app: &AppHandle, event: &serde_json::Value) {
+fn route_event(app: &AppHandle, session_id: &str, event: &serde_json::Value) {
     let event_type = event.get("type").and_then(|v| v.as_str()).unwrap_or("");
 
     match event_type {
         "session.created" => {
-            log::info!("Session created – now ready");
-            emit_state(app, "connected");
+            log::info!("[{}] Session created – now ready", session_id);
+            emit_state(app, session_id, "connected");
         }
         "session.updated" => {
-            log::info!("Session updated");
+            log::info!("[{}] Session updated", session_id);
         }
 
         // Transcription
         "conversation.item.input_audio_transcription.completed" => {
             let transcript = event.get("transcript").and_then(|v| v.as_str()).unwrap_or("").trim();
-            log::info!("Original transcript: \"{}\"", transcript);
-            app.emit("realtime:original-transcript", serde_json::json!({
+            log::info!("[{}] Original transcript: \"{}\"", session_id, transcript);
+            app.emit(&format!("realtime:{}:original-transcript", session_id), serde_json::json!({
                 "text": transcript,
                 "itemId": event.get("item_id").and_then(|v| v.as_str()).unwrap_or("")
             })).ok();
@@ -270,7 +302,7 @@ fn route_event(app: &AppHandle, event: &serde_json::Value) {
         "response.text.delta" | "response.output_text.delta" |
         "response.audio_transcript.delta" | "response.output_audio_transcript.delta" => {
             let delta = event.get("delta").and_then(|v| v.as_str()).unwrap_or("");
-            app.emit("realtime:translation-delta", serde_json::json!({
+            app.emit(&format!("realtime:{}:translation-delta", session_id), serde_json::json!({
                 "text": delta,
                 "responseId": event.get("response_id").and_then(|v| v.as_str()).unwrap_or("")
             })).ok();
@@ -283,8 +315,8 @@ fn route_event(app: &AppHandle, event: &serde_json::Value) {
                 .or_else(|| event.get("text"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("").trim();
-            log::info!("Translation done: \"{}\"", text);
-            app.emit("realtime:translation-done", serde_json::json!({
+            log::info!("[{}] Translation done: \"{}\"", session_id, text);
+            app.emit(&format!("realtime:{}:translation-done", session_id), serde_json::json!({
                 "text": text,
                 "responseId": event.get("response_id").and_then(|v| v.as_str()).unwrap_or("")
             })).ok();
@@ -293,22 +325,22 @@ fn route_event(app: &AppHandle, event: &serde_json::Value) {
         // TTS audio
         "response.audio.delta" | "response.output_audio.delta" => {
             let audio = event.get("delta").and_then(|v| v.as_str()).unwrap_or("");
-            app.emit("realtime:audio-delta", serde_json::json!({ "audio": audio })).ok();
+            app.emit(&format!("realtime:{}:audio-delta", session_id), serde_json::json!({ "audio": audio })).ok();
         }
 
         "response.audio.done" | "response.output_audio.done" => {
-            app.emit("realtime:audio-done", serde_json::json!({})).ok();
+            app.emit(&format!("realtime:{}:audio-done", session_id), serde_json::json!({})).ok();
         }
 
         "response.done" => {
-            app.emit("realtime:response-done", event).ok();
+            app.emit(&format!("realtime:{}:response-done", session_id), event).ok();
         }
 
         // Error
         "error" => {
             let error = event.get("error").unwrap_or(event);
-            log::error!("Realtime API error: {:?}", error);
-            app.emit("realtime:error", error).ok();
+            log::error!("[{}] Realtime API error: {:?}", session_id, error);
+            app.emit(&format!("realtime:{}:error", session_id), error).ok();
         }
 
         // Silently ignored
@@ -324,7 +356,7 @@ fn route_event(app: &AppHandle, event: &serde_json::Value) {
         "response.content_part.done" => {}
 
         _ => {
-            log::debug!("Unhandled event: {}", event_type);
+            log::debug!("[{}] Unhandled event: {}", session_id, event_type);
         }
     }
 }

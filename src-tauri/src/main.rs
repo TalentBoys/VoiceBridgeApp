@@ -12,6 +12,7 @@ use state::learning_store::LearningStoreState;
 use services::realtime::RealtimeState;
 use services::audio_output::AudioOutputState;
 use services::audio_recorder::AudioRecorderState;
+use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
@@ -25,7 +26,7 @@ fn main() {
         .manage(SettingsState::new())
         .manage(MeetingStoreState::new())
         .manage(LearningStoreState::new())
-        .manage(RealtimeState(Arc::new(Mutex::new(None))))
+        .manage(RealtimeState(Arc::new(Mutex::new(HashMap::new()))))
         .manage(AudioOutputState::new())
         .manage(AudioRecorderState::new())
         .invoke_handler(tauri::generate_handler![

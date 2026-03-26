@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Play, Pause, Square, Mic } from 'lucide-react'
+import { Play, Pause, Square, Mic, Loader2 } from 'lucide-react'
 import { cn } from '../../lib/utils'
 import { StatusBadge } from '../shared/StatusBadge'
 import { AudioLevelMeter } from '../shared/AudioLevelMeter'
@@ -10,6 +10,7 @@ import { useTranslation } from '../../i18n'
 interface MeetingControlsProps {
   isRecording: boolean
   isPaused: boolean
+  isEnding: boolean
   sessionState: 'disconnected' | 'connecting' | 'connected' | 'error'
   audioLevel: number
   noiseGateThreshold: number
@@ -23,6 +24,7 @@ interface MeetingControlsProps {
 export function MeetingControls({
   isRecording,
   isPaused,
+  isEnding,
   sessionState,
   audioLevel,
   noiseGateThreshold,
@@ -41,7 +43,7 @@ export function MeetingControls({
         {/* Left: Status and audio level */}
         <div className="flex items-center gap-4">
           <StatusBadge
-            status={isRecording ? (sessionState !== 'connected' ? sessionState : (isPaused ? 'paused' : 'recording')) : sessionState}
+            status={isEnding ? 'ending' : (isRecording ? (sessionState !== 'connected' ? sessionState : (isPaused ? 'paused' : 'recording')) : sessionState)}
           />
           {isRecording && <AudioLevelMeter level={audioLevel} bars={15} threshold={noiseGateThreshold} />}
           {isRecording && (
@@ -53,7 +55,19 @@ export function MeetingControls({
 
         {/* Right: Controls */}
         <div className="flex items-center gap-3">
-          {!isRecording ? (
+          {isEnding ? (
+            <button
+              disabled
+              className={cn(
+                'flex items-center gap-2 px-5 py-2.5 rounded-full',
+                'bg-muted text-muted-foreground',
+                'text-sm font-medium cursor-not-allowed opacity-70'
+              )}
+            >
+              <Loader2 size={14} className="animate-spin" />
+              {t('common.status.ending')}...
+            </button>
+          ) : !isRecording ? (
             <button
               onClick={onStart}
               className={cn(

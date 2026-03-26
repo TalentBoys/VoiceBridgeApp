@@ -14,11 +14,19 @@ export function MainLayout() {
       <Sidebar />
       <div className="flex-1 flex flex-col overflow-hidden">
         <TitleBar />
-        <main className="flex-1 overflow-auto">
-          {currentPage === 'meeting' && <MeetingView />}
-          {currentPage === 'transcribe' && <TranscribeView />}
-          {currentPage === 'archive' && <ArchiveView />}
-          {currentPage === 'settings' && <SettingsView />}
+        <main className="flex-1 overflow-hidden relative">
+          <div className={currentPage === 'meeting' ? 'h-full overflow-auto' : 'hidden'}>
+            <MeetingView />
+          </div>
+          <div className={currentPage === 'transcribe' ? 'h-full overflow-auto' : 'hidden'}>
+            <TranscribeView />
+          </div>
+          <div className={currentPage === 'archive' ? 'h-full overflow-auto' : 'hidden'}>
+            <ArchiveView />
+          </div>
+          <div className={currentPage === 'settings' ? 'h-full overflow-auto' : 'hidden'}>
+            <SettingsView />
+          </div>
         </main>
       </div>
     </div>

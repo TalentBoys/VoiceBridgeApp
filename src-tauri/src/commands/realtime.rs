@@ -15,6 +15,7 @@ pub async fn realtime_connect(
         (s.api.realtime_url.clone(), s.api.api_key.clone())
     };
 
+    let session_id = config.get("sessionId").and_then(|v| v.as_str()).unwrap_or("meeting").to_string();
     let source_language = config.get("sourceLanguage").and_then(|v| v.as_str()).unwrap_or("en").to_string();
     let target_language = config.get("targetLanguage").and_then(|v| v.as_str()).unwrap_or("zh").to_string();
     let enable_tts = config.get("enableTTS").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -26,6 +27,7 @@ pub async fn realtime_connect(
     crate::services::realtime::connect(
         realtime_state.cloned(),
         app,
+        &session_id,
         &realtime_url,
         &api_key,
         &source_language,
@@ -40,30 +42,33 @@ pub async fn realtime_connect(
 
 #[tauri::command]
 pub async fn realtime_disconnect(
+    session_id: Option<String>,
     realtime_state: State<'_, RealtimeState>,
 ) -> Result<bool, String> {
-    crate::services::realtime::disconnect(realtime_state.cloned()).await
+    let sid = session_id.unwrap_or_else(|| "meeting".to_string());
+    crate::services::realtime::disconnect(realtime_state.cloned(), &sid).await
 }
 
 #[tauri::command]
 pub async fn realtime_get_state(
+    session_id: Option<String>,
     realtime_state: State<'_, RealtimeState>,
 ) -> Result<String, String> {
-    let guard = realtime_state.0.lock().await;
-    match &*guard {
-        Some(session) => Ok(session.state.clone()),
-        None => Ok("disconnected".to_string()),
-    }
+    let sid = session_id.unwrap_or_else(|| "meeting".to_string());
+    Ok(crate::services::realtime::get_state(&realtime_state, &sid).await)
 }
 
 #[tauri::command]
 pub async fn realtime_send_audio_chunk(
+    session_id: Option<String>,
     base64_audio: String,
     realtime_state: State<'_, RealtimeState>,
     audio_recorder: State<'_, AudioRecorderState>,
 ) -> Result<(), String> {
+    let sid = session_id.unwrap_or_else(|| "meeting".to_string());
     crate::services::realtime::send_audio_chunk(
         realtime_state.cloned(),
+        &sid,
         &audio_recorder,
         &base64_audio,
     ).await
@@ -73,37 +78,42 @@ pub async fn realtime_send_audio_chunk(
 /// WKWebView cannot access through getUserMedia).
 #[tauri::command]
 pub async fn realtime_start_native_capture(
+    session_id: Option<String>,
     device_name: String,
     app: AppHandle,
     realtime_state: State<'_, RealtimeState>,
     audio_recorder: State<'_, AudioRecorderState>,
     settings_state: State<'_, SettingsState>,
 ) -> Result<bool, String> {
+    let sid = session_id.unwrap_or_else(|| "meeting".to_string());
     let noise_gate_threshold = {
         let s = settings_state.inner.lock().map_err(|e| e.to_string())?;
         s.audio.noise_gate_threshold
     };
     let rt = tokio::runtime::Handle::current();
-    crate::services::audio_input::start(&device_name, realtime_state.cloned(), &audio_recorder, rt, app, noise_gate_threshold)?;
+    crate::services::audio_input::start(&sid, &device_name, realtime_state.cloned(), &audio_recorder, rt, app, noise_gate_threshold)?;
     Ok(true)
 }
 
 /// Stop native audio capture.
 #[tauri::command]
-pub async fn realtime_stop_native_capture() -> Result<bool, String> {
-    crate::services::audio_input::stop();
+pub async fn realtime_stop_native_capture(session_id: Option<String>) -> Result<bool, String> {
+    let sid = session_id.unwrap_or_else(|| "meeting".to_string());
+    crate::services::audio_input::stop(&sid);
     Ok(true)
 }
 
 /// Mute/unmute native audio capture (stream stays alive).
 #[tauri::command]
-pub async fn realtime_set_native_capture_muted(muted: bool) -> Result<bool, String> {
-    crate::services::audio_input::set_muted(muted);
+pub async fn realtime_set_native_capture_muted(session_id: Option<String>, muted: bool) -> Result<bool, String> {
+    let sid = session_id.unwrap_or_else(|| "meeting".to_string());
+    crate::services::audio_input::set_muted(&sid, muted);
     Ok(true)
 }
 
 /// Check if native audio capture is active.
 #[tauri::command]
-pub async fn realtime_native_capture_active() -> Result<bool, String> {
-    Ok(crate::services::audio_input::is_active())
+pub async fn realtime_native_capture_active(session_id: Option<String>) -> Result<bool, String> {
+    let sid = session_id.unwrap_or_else(|| "meeting".to_string());
+    Ok(crate::services::audio_input::is_active(&sid))
 }

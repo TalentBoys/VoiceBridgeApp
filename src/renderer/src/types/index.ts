@@ -24,7 +24,12 @@ export interface TranscriptEntry {
   sourceLanguage: string
   // Speaker label extracted from model output (e.g. "S1", "S2")
   speakerLabel?: string
+  // Which session produced this entry
+  source?: 'meeting' | 'interpretation'
 }
+
+// Session IDs for dual-mode meeting
+export type MeetingSessionId = 'meeting' | 'interpretation'
 
 export interface MeetingSummary {
   provider: string

@@ -71,6 +71,7 @@ export function LearningView() {
 
   // Audio capture — enable echo cancellation; setMuted controls mic suppression synchronously
   const { setMuted } = useAudioCapture({
+    sessionId: 'meeting',
     deviceId: '',
     sampleRate: 24000,
     noiseGateThreshold: 0.01,
@@ -97,14 +98,14 @@ export function LearningView() {
     const unsubs: (() => void)[] = []
 
     unsubs.push(
-      api.realtime.onStateChanged(({ state }) => {
+      api.realtime.onStateChanged('meeting', ({ state }) => {
         setSessionState(state)
       })
     )
 
     // Original speech transcript — append to continuous text + schedule fallback
     unsubs.push(
-      api.realtime.onOriginalTranscript(({ text }) => {
+      api.realtime.onOriginalTranscript('meeting', ({ text }) => {
         if (!text.trim()) return
         const trimmed = text.trim()
         setOriginalText((prev) => {
@@ -139,14 +140,14 @@ export function LearningView() {
 
     // Streaming translation delta
     unsubs.push(
-      api.realtime.onTranslationDelta(({ text }) => {
+      api.realtime.onTranslationDelta('meeting', ({ text }) => {
         setStreamingTranslation((prev) => prev + text)
       })
     )
 
     // Translation complete — cancel ALL pending fallback timers + append to accumulated text
     unsubs.push(
-      api.realtime.onTranslationDone(({ text }) => {
+      api.realtime.onTranslationDone('meeting', ({ text }) => {
         // Realtime translation arrived — cancel all pending fallbacks to prevent duplicates
         const pending = pendingTranslationsRef.current
         if (pending.size > 0) {
@@ -163,25 +164,32 @@ export function LearningView() {
       })
     )
 
-    // TTS audio playback — mute mic synchronously to prevent echo loop
+    // Custom TTS: when a final translation arrives and TTS is enabled,
+    // synthesize via api.tts.synthesize (Qwen TTS), NOT the Realtime API.
     unsubs.push(
-      api.realtime.onAudioDelta(({ audio }) => {
-        if (enableTTSRef.current) {
-          setMutedRef.current(true)
-          playChunkRef.current(audio)
-        }
+      api.realtime.onTranslationDone('meeting', ({ text: ttsText }) => {
+        const trimmed = ttsText?.trim()
+        if (!trimmed || !enableTTSRef.current) return
+        setMutedRef.current(true)
+        api.tts.synthesize({
+          text: trimmed,
+          voice: settings.audio.ttsVoice,
+          model: settings.audio.ttsModel
+        })
+          .then((base64Audio) => {
+            if (enableTTSRef.current) {
+              playChunkRef.current(base64Audio)
+            }
+          })
+          .catch((err) => console.error('[Learning] Custom TTS failed:', err))
+          .finally(() => {
+            setTimeout(() => setMutedRef.current(false), 600)
+          })
       })
     )
 
-    // TTS playback finished — unmute mic after a short delay for audio to drain
     unsubs.push(
-      api.realtime.onAudioDone(() => {
-        setTimeout(() => setMutedRef.current(false), 600)
-      })
-    )
-
-    unsubs.push(
-      api.realtime.onError((err) => {
+      api.realtime.onError('meeting', (err: unknown) => {
         console.error('Realtime error:', err)
         setError(t('learning.error.realtimeFailed'))
       })
@@ -218,9 +226,10 @@ export function LearningView() {
 
     try {
       await api.realtime.connect({
+        sessionId: 'meeting',
         sourceLanguage: sourceLang,
         targetLanguage: targetLang,
-        enableTTS: enableTTS,
+        enableTTS: false,
         ttsVoice: settings.audio.ttsVoice,
         silenceDurationMs: settings.audio.silenceDurationMs,
         vadThreshold: settings.audio.vadThreshold
@@ -230,14 +239,14 @@ export function LearningView() {
       setIsActive(false)
       setError(t('learning.error.connectionFailed'))
     }
-  }, [sourceLang, targetLang, enableTTS, settings.audio.ttsVoice, t])
+  }, [sourceLang, targetLang, settings.audio.ttsVoice, t])
 
   const stop = useCallback(async () => {
     // Clear pending fallback timers
     pendingTranslationsRef.current.forEach((timer) => clearTimeout(timer))
     pendingTranslationsRef.current.clear()
 
-    await api.realtime.disconnect()
+    await api.realtime.disconnect('meeting')
     stopPlayback()
     setIsActive(false)
     setSessionState('disconnected')

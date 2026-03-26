@@ -1,17 +1,20 @@
 import { useEffect, useRef } from 'react'
 import type { TranscriptEntry } from '../../types'
 import { useTranslation } from '../../i18n'
+import { cn } from '../../lib/utils'
 
 interface TranscriptPanelProps {
   entries: TranscriptEntry[]
   currentTranslation: string
   translatingEntryId: string
+  showSourceTag?: boolean
 }
 
 export function TranscriptPanel({
   entries,
   currentTranslation,
-  translatingEntryId
+  translatingEntryId,
+  showSourceTag = false,
 }: TranscriptPanelProps) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const { t } = useTranslation()
@@ -38,9 +41,21 @@ export function TranscriptPanel({
     <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-4">
       {entries.map((entry) => (
         <div key={entry.id} className="space-y-1">
-          {/* Timestamp */}
-          <div className="text-[10px] text-muted-foreground">
-            {formatTimestamp(entry.timestamp)}
+          {/* Timestamp + source tag */}
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] text-muted-foreground">
+              {formatTimestamp(entry.timestamp)}
+            </span>
+            {showSourceTag && entry.source && (
+              <span className={cn(
+                'text-[9px] px-1.5 py-0.5 rounded font-medium',
+                entry.source === 'meeting'
+                  ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
+                  : 'bg-green-500/10 text-green-600 dark:text-green-400'
+              )}>
+                {entry.source === 'meeting' ? t('meeting.meetingTag') : t('meeting.interpTag')}
+              </span>
+            )}
           </div>
 
           {/* Original text */}

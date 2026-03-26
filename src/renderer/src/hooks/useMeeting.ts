@@ -3,6 +3,7 @@ import { useMeetingStore } from '../stores/meetingStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { v4 as uuidv4 } from 'uuid'
 import { api } from '../lib/tauri-bridge'
+import type { MeetingSessionId, MeetingRecord } from '../types'
 
 // Time to wait for Realtime translation before falling back to Chat API
 const TRANSLATION_FALLBACK_DELAY_MS = 3000
@@ -28,15 +29,11 @@ const HALLUCINATION_PATTERNS = [
 const DEDUP_WINDOW_MS = 5000
 const MAX_CONSECUTIVE_DUPES = 1
 
-// Hook to manage the complete meeting lifecycle
-export function useMeeting() {
+// Hook to manage a single realtime session (meeting or interpretation)
+export function useMeeting(sessionId: MeetingSessionId) {
   const {
     currentMeeting,
-    sessionState,
-    entries,
-    currentTranslation,
-    translatingEntryId,
-    audioLevel,
+    sessions,
     duration,
     setCurrentMeeting,
     setSessionState,
@@ -44,9 +41,10 @@ export function useMeeting() {
     appendTranslationDelta,
     finalizeTranslation,
     setAudioLevel,
-    setDuration,
     clearEntries
   } = useMeetingStore()
+
+  const session = sessions[sessionId]
 
   const { settings } = useSettingsStore()
   const startTimeRef = useRef<number>(0)
@@ -55,7 +53,7 @@ export function useMeeting() {
   const lastEntryIdRef = useRef<string>('')
   // Track fallback timers so they can be cancelled when Realtime translation arrives
   const fallbackTimersRef = useRef<Map<string, NodeJS.Timeout>>(new Map())
-  // Prevent reconnect when user intentionally stops the meeting
+  // Prevent reconnect when user intentionally stops
   const intentionalDisconnectRef = useRef(false)
   // Prevent concurrent reconnect attempts
   const reconnectingRef = useRef(false)
@@ -68,21 +66,6 @@ export function useMeeting() {
     forceFallbackRef.current = val
     _setForceFallback(val)
   }, [])
-
-  const isRecording = !!currentMeeting
-  const isPaused = currentMeeting?.status === 'paused'
-
-  // Reactive timer: runs only when recording and not paused
-  useEffect(() => {
-    if (!isRecording || isPaused) return
-
-    const timer = setInterval(() => {
-      const elapsed = Date.now() - startTimeRef.current - accumulatedPauseRef.current
-      setDuration(elapsed)
-    }, 1000)
-
-    return () => clearInterval(timer)
-  }, [isRecording, isPaused, setDuration])
 
   // Cancel a pending fallback timer for a given entry
   const cancelFallbackTimer = useCallback((entryId: string) => {
@@ -108,11 +91,11 @@ export function useMeeting() {
 
         // Check if this entry already got a Realtime translation
         const state = useMeetingStore.getState()
-        const entry = state.entries.find((e) => e.id === entryId)
+        const entry = state.sessions[sessionId].entries.find((e) => e.id === entryId)
         if (entry && entry.translatedText) return
 
         // Collect recent translated entries as context (up to 5)
-        const context: [string, string][] = state.entries
+        const context: [string, string][] = state.sessions[sessionId].entries
           .filter((e) => e.id !== entryId && e.originalText && e.translatedText)
           .slice(-5)
           .map((e) => [e.originalText, e.translatedText])
@@ -128,37 +111,38 @@ export function useMeeting() {
           if (translatedText) {
             // Double-check entry still needs translation (Realtime may have arrived while we waited)
             const latest = useMeetingStore.getState()
-            const current = latest.entries.find((e) => e.id === entryId)
+            const current = latest.sessions[sessionId].entries.find((e) => e.id === entryId)
             if (current && !current.translatedText) {
-              finalizeTranslation(translatedText, entryId)
+              finalizeTranslation(sessionId, translatedText, entryId)
               api.meeting.updateLastEntry({ translatedText, entryId })
             }
           }
         } catch (err) {
-          console.error('[useMeeting] Fallback translation failed:', err)
+          console.error(`[useMeeting:${sessionId}] Fallback translation failed:`, err)
         }
       }, delay)
 
       fallbackTimersRef.current.set(entryId, timer)
     },
-    [finalizeTranslation]
+    [sessionId, finalizeTranslation]
   )
 
-  // Register realtime event listeners
+  // Register realtime event listeners for this session
   useEffect(() => {
     const unsubs: (() => void)[] = []
 
     unsubs.push(
-      api.realtime.onStateChanged(({ state }) => {
-        setSessionState(state as typeof sessionState)
+      api.realtime.onStateChanged(sessionId, ({ state }) => {
+        setSessionState(sessionId, state as typeof session.sessionState)
 
         // Auto-reconnect when connection drops during active recording
         if (state === 'disconnected' && !intentionalDisconnectRef.current && !reconnectingRef.current) {
           const meeting = useMeetingStore.getState().currentMeeting
           if (meeting && meeting.status === 'recording') {
             reconnectingRef.current = true
-            console.log('[useMeeting] Connection dropped during recording, auto-reconnecting...')
+            console.log(`[useMeeting:${sessionId}] Connection dropped during recording, auto-reconnecting...`)
             api.realtime.connect({
+              sessionId,
               sourceLanguage: sourceLangRef.current,
               targetLanguage: targetLangRef.current,
               enableTTS: settings.audio.enableTTS,
@@ -166,9 +150,9 @@ export function useMeeting() {
               silenceDurationMs: settings.audio.silenceDurationMs,
               vadThreshold: settings.audio.vadThreshold
             }).then(() => {
-              console.log('[useMeeting] Auto-reconnect succeeded')
+              console.log(`[useMeeting:${sessionId}] Auto-reconnect succeeded`)
             }).catch((err) => {
-              console.error('[useMeeting] Auto-reconnect failed:', err)
+              console.error(`[useMeeting:${sessionId}] Auto-reconnect failed:`, err)
             }).finally(() => {
               reconnectingRef.current = false
             })
@@ -178,13 +162,13 @@ export function useMeeting() {
     )
 
     unsubs.push(
-      api.realtime.onOriginalTranscript(({ text }) => {
+      api.realtime.onOriginalTranscript(sessionId, ({ text }) => {
         const trimmed = text.trim()
         if (!trimmed) return
 
         // Filter out known Whisper hallucinations (keyboard clicks, noise)
         if (HALLUCINATION_PATTERNS.some((p) => p.test(trimmed))) {
-          console.log('[useMeeting] Filtered hallucination:', trimmed)
+          console.log(`[useMeeting:${sessionId}] Filtered hallucination:`, trimmed)
           return
         }
 
@@ -194,7 +178,7 @@ export function useMeeting() {
         const dupeCount = recent.filter((r) => r.text === trimmed).length
         recentTranscriptsRef.current = [...recent, { text: trimmed, time: now }]
         if (dupeCount >= MAX_CONSECUTIVE_DUPES) {
-          console.log('[useMeeting] Filtered duplicate:', trimmed)
+          console.log(`[useMeeting:${sessionId}] Filtered duplicate:`, trimmed)
           return
         }
 
@@ -205,9 +189,10 @@ export function useMeeting() {
           timestamp: Date.now() - startTimeRef.current - accumulatedPauseRef.current,
           originalText: trimmed,
           translatedText: '',
-          sourceLanguage: sourceLangRef.current
+          sourceLanguage: sourceLangRef.current,
+          source: sessionId as 'meeting' | 'interpretation',
         }
-        addEntry(entry)
+        addEntry(sessionId, entry)
         api.meeting.addEntry(entry)
 
         // Schedule Chat API fallback in case Realtime doesn't translate this entry
@@ -216,27 +201,27 @@ export function useMeeting() {
     )
 
     unsubs.push(
-      api.realtime.onTranslationDelta(({ text }) => {
+      api.realtime.onTranslationDelta(sessionId, ({ text }) => {
         if (forceFallbackRef.current) return
-        appendTranslationDelta(text, lastEntryIdRef.current)
+        appendTranslationDelta(sessionId, text, lastEntryIdRef.current)
       })
     )
 
     unsubs.push(
-      api.realtime.onTranslationDone(({ text }) => {
+      api.realtime.onTranslationDone(sessionId, ({ text }) => {
         if (forceFallbackRef.current) return
         const entryId = lastEntryIdRef.current
         // Realtime translation arrived — cancel the fallback timer
         cancelFallbackTimer(entryId)
 
-        finalizeTranslation(text, entryId)
+        finalizeTranslation(sessionId, text, entryId)
         api.meeting.updateLastEntry({ translatedText: text, entryId })
       })
     )
 
     unsubs.push(
-      api.realtime.onError((error) => {
-        console.error('Realtime error:', error)
+      api.realtime.onError(sessionId, (error) => {
+        console.error(`[useMeeting:${sessionId}] Realtime error:`, error)
       })
     )
 
@@ -247,46 +232,37 @@ export function useMeeting() {
       fallbackTimersRef.current.clear()
     }
   }, [
+    sessionId,
     scheduleFallback,
     cancelFallbackTimer
   ])
 
-  const startMeeting = useCallback(async (options?: {
-    sourceLanguage?: string
-    targetLanguage?: string
+  const connectSession = useCallback(async (options: {
+    sourceLanguage: string
+    targetLanguage: string
+    enableTTS: boolean
+    ttsVoice?: string
   }) => {
-    const srcLang = options?.sourceLanguage || settings.translation.sourceLanguage
-    const tgtLang = options?.targetLanguage || settings.translation.targetLanguage
-
     // Update refs so fallback callbacks use the correct languages
-    sourceLangRef.current = srcLang
-    targetLangRef.current = tgtLang
+    sourceLangRef.current = options.sourceLanguage
+    targetLangRef.current = options.targetLanguage
 
-    clearEntries()
-    accumulatedPauseRef.current = 0
+    clearEntries(sessionId)
     intentionalDisconnectRef.current = false
 
-    const meeting = await api.meeting.create({
-      sourceLanguage: srcLang,
-      targetLanguage: tgtLang,
-      audioSource: settings.audio.inputDeviceId
-    })
-
-    setCurrentMeeting(meeting)
-    startTimeRef.current = Date.now()
-
     await api.realtime.connect({
-      sourceLanguage: srcLang,
-      targetLanguage: tgtLang,
-      enableTTS: settings.audio.enableTTS,
-      ttsVoice: settings.audio.ttsVoice,
+      sessionId,
+      sourceLanguage: options.sourceLanguage,
+      targetLanguage: options.targetLanguage,
+      enableTTS: options.enableTTS,
+      ttsVoice: options.ttsVoice || settings.audio.ttsVoice,
       silenceDurationMs: settings.audio.silenceDurationMs,
       vadThreshold: settings.audio.vadThreshold,
       realtimePrompt: settings.translation.realtimePrompt
     })
-  }, [settings, clearEntries, setCurrentMeeting])
+  }, [sessionId, settings, clearEntries])
 
-  const stopMeeting = useCallback(async () => {
+  const disconnectSession = useCallback(async () => {
     // Mark as intentional so auto-reconnect doesn't fire
     intentionalDisconnectRef.current = true
 
@@ -294,15 +270,45 @@ export function useMeeting() {
     fallbackTimersRef.current.forEach((timer) => clearTimeout(timer))
     fallbackTimersRef.current.clear()
 
-    await api.realtime.disconnect()
-
-    if (currentMeeting) {
-      await api.meeting.stop(currentMeeting.id)
+    try {
+      await api.realtime.disconnect(sessionId)
+    } catch (e) {
+      console.warn(`[${sessionId}] disconnect error (ignored):`, e)
     }
+    setSessionState(sessionId, 'disconnected')
+  }, [sessionId, setSessionState])
 
+  // Shared meeting lifecycle (only one instance should call these)
+  const startMeeting = useCallback(async (options?: {
+    sourceLanguage?: string
+    targetLanguage?: string
+  }) => {
+    const srcLang = options?.sourceLanguage || settings.translation.sourceLanguage
+    const tgtLang = options?.targetLanguage || settings.translation.targetLanguage
+
+    accumulatedPauseRef.current = 0
+
+    const meeting = await api.meeting.create({
+      sourceLanguage: srcLang,
+      targetLanguage: tgtLang,
+      audioSource: settings.audio.inputDeviceId
+    }) as MeetingRecord
+
+    setCurrentMeeting(meeting)
+    startTimeRef.current = Date.now()
+  }, [settings, setCurrentMeeting])
+
+  const stopMeeting = useCallback(async () => {
+    const meeting = useMeetingStore.getState().currentMeeting
+    if (meeting) {
+      try {
+        await api.meeting.stop(meeting.id)
+      } catch (e) {
+        console.error('Failed to stop meeting:', e)
+      }
+    }
     setCurrentMeeting(null)
-    setSessionState('disconnected')
-  }, [currentMeeting, setCurrentMeeting, setSessionState])
+  }, [setCurrentMeeting])
 
   const pauseMeeting = useCallback(async () => {
     if (currentMeeting) {
@@ -320,37 +326,34 @@ export function useMeeting() {
       }
       await api.meeting.resume(currentMeeting.id)
       setCurrentMeeting({ ...currentMeeting, status: 'recording' })
-
-      // Reconnect WebSocket if it dropped during pause (Realtime API session timeout)
-      const state = await api.realtime.getState()
-      if (state !== 'connected') {
-        console.log('[useMeeting] WebSocket disconnected during pause, reconnecting...')
-        await api.realtime.connect({
-          sourceLanguage: sourceLangRef.current,
-          targetLanguage: targetLangRef.current,
-          enableTTS: settings.audio.enableTTS,
-          ttsVoice: settings.audio.ttsVoice,
-          silenceDurationMs: settings.audio.silenceDurationMs,
-          vadThreshold: settings.audio.vadThreshold
-        })
-      }
     }
-  }, [currentMeeting, setCurrentMeeting, settings])
+  }, [currentMeeting, setCurrentMeeting])
 
   return {
+    // Shared meeting state
     currentMeeting,
-    sessionState,
-    entries,
-    currentTranslation,
-    translatingEntryId,
-    audioLevel,
     duration,
+    isRecording: !!currentMeeting,
+    isPaused: currentMeeting?.status === 'paused',
+    // Per-session state
+    sessionState: session.sessionState,
+    entries: session.entries,
+    currentTranslation: session.currentTranslation,
+    translatingEntryId: session.translatingEntryId,
+    audioLevel: session.audioLevel,
     forceFallback,
-    setAudioLevel,
+    // Per-session actions
+    setAudioLevel: (level: number) => setAudioLevel(sessionId, level),
     setForceFallback,
+    connectSession,
+    disconnectSession,
+    // Shared meeting actions
     startMeeting,
     stopMeeting,
     pauseMeeting,
-    resumeMeeting
+    resumeMeeting,
+    // Timer
+    startTimeRef,
+    accumulatedPauseRef,
   }
 }

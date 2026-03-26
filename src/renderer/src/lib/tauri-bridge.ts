@@ -82,6 +82,7 @@ export const api = {
 
   realtime: {
     connect: (config: {
+      sessionId: string
       sourceLanguage: string
       targetLanguage: string
       enableTTS: boolean
@@ -91,68 +92,69 @@ export const api = {
       realtimePrompt?: string
     }) => invoke('realtime_connect', { config }),
 
-    disconnect: () => invoke('realtime_disconnect'),
+    disconnect: (sessionId: string) => invoke('realtime_disconnect', { sessionId }),
 
-    getState: () => invoke('realtime_get_state'),
+    getState: (sessionId: string) => invoke('realtime_get_state', { sessionId }),
 
-    sendAudioChunk: (base64Audio: string) => {
+    sendAudioChunk: (sessionId: string, base64Audio: string) => {
       // Fire-and-forget — no await needed
-      invoke('realtime_send_audio_chunk', { base64Audio: base64Audio }).catch((e: unknown) =>
-        console.error('[bridge] sendAudioChunk error:', e)
+      invoke('realtime_send_audio_chunk', { sessionId, base64Audio }).catch((e: unknown) =>
+        console.error(`[bridge:${sessionId}] sendAudioChunk error:`, e)
       )
     },
 
     // Native audio capture via cpal (for virtual devices WKWebView cannot access)
-    startNativeCapture: (deviceName: string) =>
-      invoke<boolean>('realtime_start_native_capture', { deviceName }),
+    startNativeCapture: (sessionId: string, deviceName: string) =>
+      invoke<boolean>('realtime_start_native_capture', { sessionId, deviceName }),
 
-    stopNativeCapture: () =>
-      invoke<boolean>('realtime_stop_native_capture'),
+    stopNativeCapture: (sessionId: string) =>
+      invoke<boolean>('realtime_stop_native_capture', { sessionId }),
 
-    setNativeCaptureMuted: (muted: boolean) =>
-      invoke<boolean>('realtime_set_native_capture_muted', { muted }),
+    setNativeCaptureMuted: (sessionId: string, muted: boolean) =>
+      invoke<boolean>('realtime_set_native_capture_muted', { sessionId, muted }),
 
-    isNativeCaptureActive: () =>
-      invoke<boolean>('realtime_native_capture_active'),
+    isNativeCaptureActive: (sessionId: string) =>
+      invoke<boolean>('realtime_native_capture_active', { sessionId }),
 
-    onNativeAudioLevel: (callback: (data: { level: number }) => void) => {
-      return safeListener('native-capture:audio-level', callback)
+    onNativeAudioLevel: (sessionId: string, callback: (data: { level: number }) => void) => {
+      return safeListener(`native-capture:${sessionId}:audio-level`, callback)
     },
 
     translateText: (text: string, sourceLanguage: string, targetLanguage: string, context?: [string, string][]) =>
       invoke<string>('learning_translate', { text, sourceLanguage, targetLanguage, context: context ?? null }),
 
     // Event listeners — return unsubscribe functions (safe for React StrictMode)
-    onStateChanged: (callback: (data: { state: string }) => void) => {
-      return safeListener('realtime:state-changed', callback)
+    // All listeners are namespaced by sessionId (e.g. "meeting" or "interpretation")
+    onStateChanged: (sessionId: string, callback: (data: { state: string }) => void) => {
+      return safeListener(`realtime:${sessionId}:state-changed`, callback)
     },
 
-    onOriginalTranscript: (callback: (data: { text: string; itemId: string }) => void) => {
-      return safeListener('realtime:original-transcript', callback)
+    onOriginalTranscript: (sessionId: string, callback: (data: { text: string; itemId: string }) => void) => {
+      return safeListener(`realtime:${sessionId}:original-transcript`, callback)
     },
 
-    onTranslationDelta: (callback: (data: { text: string; responseId: string }) => void) => {
-      return safeListener('realtime:translation-delta', callback)
+    onTranslationDelta: (sessionId: string, callback: (data: { text: string; responseId: string }) => void) => {
+      return safeListener(`realtime:${sessionId}:translation-delta`, callback)
     },
 
-    onTranslationDone: (callback: (data: { text: string; responseId: string }) => void) => {
-      return safeListener('realtime:translation-done', callback)
+    onTranslationDone: (sessionId: string, callback: (data: { text: string; responseId: string }) => void) => {
+      return safeListener(`realtime:${sessionId}:translation-done`, callback)
     },
 
-    onAudioDelta: (callback: (data: { audio: string }) => void) => {
-      return safeListener('realtime:audio-delta', callback)
+    onAudioDelta: (sessionId: string, callback: (data: { audio: string }) => void) => {
+      return safeListener(`realtime:${sessionId}:audio-delta`, callback)
     },
 
-    onAudioDone: (callback: () => void) => {
-      return safeListener<unknown>('realtime:audio-done', () => callback())
+    onAudioDone: (sessionId: string, callback: () => void) => {
+      return safeListener<unknown>(`realtime:${sessionId}:audio-done`, () => callback())
     },
 
-    onError: (callback: (error: unknown) => void) => {
-      return safeListener<unknown>('realtime:error', callback)
+    onError: (sessionId: string, callback: (error: unknown) => void) => {
+      return safeListener<unknown>(`realtime:${sessionId}:error`, callback)
     },
 
-    onResponseDone: (callback: (data: unknown) => void) => {
-      return safeListener<unknown>('realtime:response-done', callback)
+    onResponseDone: (sessionId: string, callback: (data: unknown) => void) => {
+      return safeListener<unknown>(`realtime:${sessionId}:response-done`, callback)
     },
   },
 

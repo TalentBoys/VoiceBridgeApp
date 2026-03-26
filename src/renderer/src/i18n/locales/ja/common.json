@@ -12,7 +12,8 @@
     "disconnected": "未接続",
     "error": "エラー",
     "recording": "録音中",
-    "paused": "一時停止"
+    "paused": "一時停止",
+    "ending": "終了中"
   },
   "actions": {
     "cancel": "キャンセル",

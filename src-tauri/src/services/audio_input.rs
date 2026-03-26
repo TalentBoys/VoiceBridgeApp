@@ -1,4 +1,5 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::Emitter;
@@ -18,8 +19,9 @@ struct CaptureInner {
     muted: Arc<AtomicBool>,
 }
 
-static CAPTURE: std::sync::LazyLock<std::sync::Mutex<Option<CaptureInner>>> =
-    std::sync::LazyLock::new(|| std::sync::Mutex::new(None));
+/// Multiple named captures keyed by session ID (e.g. "meeting", "interpretation").
+static CAPTURES: std::sync::LazyLock<std::sync::Mutex<HashMap<String, CaptureInner>>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(HashMap::new()));
 
 /// Target sample rate expected by the Realtime API (24 kHz mono PCM16).
 const TARGET_SAMPLE_RATE: u32 = 24000;
@@ -32,6 +34,7 @@ const CHUNK_SAMPLES: usize = 1024;
 /// A tokio runtime handle is required to call async send from the cpal callback thread.
 /// An AppHandle is needed to emit audio level events to the frontend.
 pub fn start(
+    session_id: &str,
     device_name: &str,
     realtime_state: RealtimeState,
     audio_recorder: &AudioRecorderState,
@@ -39,8 +42,8 @@ pub fn start(
     app: tauri::AppHandle,
     noise_gate_threshold: f32,
 ) -> Result<(), String> {
-    // Stop any existing capture first
-    stop();
+    // Stop any existing capture for this session first
+    stop(session_id);
 
     let host = cpal::default_host();
     let device = host
@@ -57,7 +60,8 @@ pub fn start(
     let channels = config.channels() as usize;
 
     log::info!(
-        "audio_input: starting capture on '{}' (rate={}, ch={})",
+        "[{}] audio_input: starting capture on '{}' (rate={}, ch={})",
+        session_id,
         device_name,
         device_rate,
         channels
@@ -77,6 +81,10 @@ pub fn start(
 
     // Clone recorder for the cpal closure (Arc-based, cheap clone)
     let recorder_clone = audio_recorder.clone();
+
+    // Session ID for event naming and audio routing
+    let sid = session_id.to_string();
+    let level_event_name = format!("native-capture:{}:audio-level", session_id);
 
     let stream = device
         .build_input_stream(
@@ -123,7 +131,7 @@ pub fn start(
                             };
                             // Noise gate: report zero level to UI when below threshold
                             let display_level = if rms < noise_gate_threshold { 0.0 } else { rms };
-                            app.emit("native-capture:audio-level",
+                            app.emit(&level_event_name,
                                 serde_json::json!({ "level": display_level })).ok();
 
                             // Always send audio (including silence) so server VAD
@@ -138,8 +146,9 @@ pub fn start(
 
                             let rs = realtime_state.cloned();
                             let rec = recorder_clone.clone();
+                            let session_id_clone = sid.clone();
                             rt_handle.spawn(async move {
-                                if let Err(e) = send_audio_chunk(rs, &rec, &b64).await {
+                                if let Err(e) = send_audio_chunk(rs, &session_id_clone, &rec, &b64).await {
                                     log::error!("audio_input send error: {}", e);
                                 }
                             });
@@ -158,42 +167,42 @@ pub fn start(
         .play()
         .map_err(|e| format!("Failed to start input stream: {}", e))?;
 
-    let mut guard = CAPTURE.lock().map_err(|e| e.to_string())?;
-    *guard = Some(CaptureInner {
+    let mut guard = CAPTURES.lock().map_err(|e| e.to_string())?;
+    guard.insert(session_id.to_string(), CaptureInner {
         _stream: StreamHolder(stream),
         running,
         muted,
     });
 
-    log::info!("audio_input: capture running on '{}'", device_name);
+    log::info!("[{}] audio_input: capture running on '{}'", session_id, device_name);
     Ok(())
 }
 
-/// Stop the native audio capture.
-pub fn stop() {
-    if let Ok(mut guard) = CAPTURE.lock() {
-        if let Some(inner) = guard.take() {
+/// Stop the native audio capture for a specific session.
+pub fn stop(session_id: &str) {
+    if let Ok(mut guard) = CAPTURES.lock() {
+        if let Some(inner) = guard.remove(session_id) {
             inner.running.store(false, Ordering::Relaxed);
             // Stream is dropped here, which stops cpal playback
-            log::info!("audio_input: capture stopped");
+            log::info!("[{}] audio_input: capture stopped", session_id);
         }
     }
 }
 
-/// Mute/unmute native capture (stream stays alive, just stops sending).
-pub fn set_muted(muted: bool) {
-    if let Ok(guard) = CAPTURE.lock() {
-        if let Some(ref inner) = *guard {
+/// Mute/unmute native capture for a specific session (stream stays alive, just stops sending).
+pub fn set_muted(session_id: &str, muted: bool) {
+    if let Ok(guard) = CAPTURES.lock() {
+        if let Some(ref inner) = guard.get(session_id) {
             inner.muted.store(muted, Ordering::Relaxed);
-            log::info!("audio_input: muted={}", muted);
+            log::info!("[{}] audio_input: muted={}", session_id, muted);
         }
     }
 }
 
-/// Returns true if native capture is currently active.
-pub fn is_active() -> bool {
-    CAPTURE
+/// Returns true if native capture is currently active for a specific session.
+pub fn is_active(session_id: &str) -> bool {
+    CAPTURES
         .lock()
-        .map(|g| g.is_some())
+        .map(|g| g.contains_key(session_id))
         .unwrap_or(false)
 }

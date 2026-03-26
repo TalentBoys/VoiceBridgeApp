@@ -12,7 +12,8 @@
     "disconnected": "已断开",
     "error": "错误",
     "recording": "录制中",
-    "paused": "已暂停"
+    "paused": "已暂停",
+    "ending": "正在结束"
   },
   "actions": {
     "cancel": "取消",

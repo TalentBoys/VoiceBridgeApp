@@ -2,7 +2,7 @@ import { cn } from '../../lib/utils'
 import { useTranslation } from '../../i18n'
 
 interface StatusBadgeProps {
-  status: 'connected' | 'connecting' | 'disconnected' | 'error' | 'recording' | 'paused'
+  status: 'connected' | 'connecting' | 'disconnected' | 'error' | 'recording' | 'paused' | 'ending'
   label?: string
 }
 
@@ -12,7 +12,8 @@ const statusColors: Record<StatusBadgeProps['status'], string> = {
   disconnected: 'bg-gray-400',
   error: 'bg-red-500',
   recording: 'bg-red-500 animate-pulse',
-  paused: 'bg-yellow-500'
+  paused: 'bg-yellow-500',
+  ending: 'bg-orange-500 animate-pulse'
 }
 
 export function StatusBadge({ status, label }: StatusBadgeProps) {

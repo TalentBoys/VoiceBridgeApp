@@ -1,79 +1,117 @@
 import { create } from 'zustand'
-import type { MeetingRecord, TranscriptEntry } from '../types'
+import type { MeetingRecord, TranscriptEntry, MeetingSessionId } from '../types'
 
-interface MeetingState {
-  // Current active meeting
-  currentMeeting: MeetingRecord | null
-  // Session state
+interface SessionState {
   sessionState: 'disconnected' | 'connecting' | 'connected' | 'error'
-  // Live transcript entries
   entries: TranscriptEntry[]
-  // Current streaming translation buffer
   currentTranslation: string
-  // ID of the entry currently receiving translation deltas
   translatingEntryId: string
-  // Audio level (0-1)
   audioLevel: number
-  // Meeting duration in ms
-  duration: number
-
-  // Actions
-  setCurrentMeeting: (meeting: MeetingRecord | null) => void
-  setSessionState: (state: MeetingState['sessionState']) => void
-  addEntry: (entry: TranscriptEntry) => void
-  appendTranslationDelta: (text: string, entryId: string) => void
-  finalizeTranslation: (text: string, entryId: string) => void
-  setAudioLevel: (level: number) => void
-  setDuration: (ms: number) => void
-  clearEntries: () => void
 }
 
-export const useMeetingStore = create<MeetingState>((set, get) => ({
-  currentMeeting: null,
+const defaultSessionState = (): SessionState => ({
   sessionState: 'disconnected',
   entries: [],
   currentTranslation: '',
   translatingEntryId: '',
   audioLevel: 0,
+})
+
+interface MeetingState {
+  // Current active meeting
+  currentMeeting: MeetingRecord | null
+  // Per-session state
+  sessions: Record<MeetingSessionId, SessionState>
+  // Meeting duration in ms
+  duration: number
+  // Whether the meeting is in the process of ending
+  isEnding: boolean
+
+  // Actions
+  setCurrentMeeting: (meeting: MeetingRecord | null) => void
+  setIsEnding: (ending: boolean) => void
+  setSessionState: (sid: MeetingSessionId, state: SessionState['sessionState']) => void
+  addEntry: (sid: MeetingSessionId, entry: TranscriptEntry) => void
+  appendTranslationDelta: (sid: MeetingSessionId, text: string, entryId: string) => void
+  finalizeTranslation: (sid: MeetingSessionId, text: string, entryId: string) => void
+  setAudioLevel: (sid: MeetingSessionId, level: number) => void
+  setDuration: (ms: number) => void
+  clearEntries: (sid?: MeetingSessionId) => void
+
+  // Convenience getters
+  getAllEntries: () => TranscriptEntry[]
+}
+
+export const useMeetingStore = create<MeetingState>((set, get) => ({
+  currentMeeting: null,
+  sessions: {
+    meeting: defaultSessionState(),
+    interpretation: defaultSessionState(),
+  },
   duration: 0,
+  isEnding: false,
 
   setCurrentMeeting: (meeting) => set({ currentMeeting: meeting }),
+  setIsEnding: (ending) => set({ isEnding: ending }),
 
-  setSessionState: (state) => set({ sessionState: state }),
+  setSessionState: (sid, state) =>
+    set((s) => ({
+      sessions: {
+        ...s.sessions,
+        [sid]: { ...s.sessions[sid], sessionState: state },
+      },
+    })),
 
-  addEntry: (entry) =>
-    set((state) => {
+  addEntry: (sid, entry) =>
+    set((s) => {
+      const session = s.sessions[sid]
       // Flush any pending streaming translation to the previous entry
-      const entries = [...state.entries]
-      if (state.currentTranslation && state.translatingEntryId && entries.length > 0) {
-        const idx = entries.findIndex((e) => e.id === state.translatingEntryId)
+      const entries = [...session.entries]
+      if (session.currentTranslation && session.translatingEntryId && entries.length > 0) {
+        const idx = entries.findIndex((e) => e.id === session.translatingEntryId)
         if (idx !== -1 && !entries[idx].translatedText) {
           entries[idx] = {
             ...entries[idx],
-            translatedText: state.currentTranslation
+            translatedText: session.currentTranslation,
           }
         }
       }
       return {
-        entries: [...entries, entry],
-        currentTranslation: '',
-        translatingEntryId: entry.id
+        sessions: {
+          ...s.sessions,
+          [sid]: {
+            ...session,
+            entries: [...entries, entry],
+            currentTranslation: '',
+            translatingEntryId: entry.id,
+          },
+        },
       }
     }),
 
-  appendTranslationDelta: (text, entryId) =>
-    set((state) => ({
-      currentTranslation: state.currentTranslation + text,
-      translatingEntryId: entryId || state.translatingEntryId
-    })),
+  appendTranslationDelta: (sid, text, entryId) =>
+    set((s) => {
+      const session = s.sessions[sid]
+      return {
+        sessions: {
+          ...s.sessions,
+          [sid]: {
+            ...session,
+            currentTranslation: session.currentTranslation + text,
+            translatingEntryId: entryId || session.translatingEntryId,
+          },
+        },
+      }
+    }),
 
-  finalizeTranslation: (text, entryId) => {
-    const state = get()
-    const entries = [...state.entries]
+  finalizeTranslation: (sid, text, entryId) => {
+    const s = get()
+    const session = s.sessions[sid]
+    const entries = [...session.entries]
     // Find the target entry by ID; fall back to the last entry without translation
     let idx = entries.findIndex((e) => e.id === entryId)
     if (idx === -1) {
-      idx = entries.findIndex((e) => e.id === state.translatingEntryId)
+      idx = entries.findIndex((e) => e.id === session.translatingEntryId)
     }
     if (idx === -1) {
       // Last resort: set on the last entry that has no translatedText
@@ -87,18 +125,56 @@ export const useMeetingStore = create<MeetingState>((set, get) => ({
     if (idx !== -1) {
       entries[idx] = { ...entries[idx], translatedText: text }
     }
-    set({ entries, currentTranslation: '', translatingEntryId: '' })
+    set({
+      sessions: {
+        ...s.sessions,
+        [sid]: {
+          ...session,
+          entries,
+          currentTranslation: '',
+          translatingEntryId: '',
+        },
+      },
+    })
   },
 
-  setAudioLevel: (level) => set({ audioLevel: level }),
+  setAudioLevel: (sid, level) =>
+    set((s) => ({
+      sessions: {
+        ...s.sessions,
+        [sid]: { ...s.sessions[sid], audioLevel: level },
+      },
+    })),
 
   setDuration: (ms) => set({ duration: ms }),
 
-  clearEntries: () =>
-    set({
-      entries: [],
-      currentTranslation: '',
-      translatingEntryId: '',
-      duration: 0
-    })
+  clearEntries: (sid) => {
+    if (sid) {
+      set((s) => ({
+        sessions: {
+          ...s.sessions,
+          [sid]: defaultSessionState(),
+        },
+      }))
+    } else {
+      // Clear all sessions
+      set({
+        sessions: {
+          meeting: defaultSessionState(),
+          interpretation: defaultSessionState(),
+        },
+        duration: 0,
+      })
+    }
+  },
+
+  getAllEntries: () => {
+    const s = get()
+    // Merge entries from both sessions, sorted by timestamp
+    const all = [
+      ...s.sessions.meeting.entries,
+      ...s.sessions.interpretation.entries,
+    ]
+    return all.sort((a, b) => a.timestamp - b.timestamp)
+  },
 }))

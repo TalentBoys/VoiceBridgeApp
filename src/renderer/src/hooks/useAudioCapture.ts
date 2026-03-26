@@ -2,6 +2,7 @@ import { useEffect, useRef, useCallback } from 'react'
 import { api, isTauri } from '../lib/tauri-bridge'
 
 interface UseAudioCaptureOptions {
+  sessionId: string // "meeting" | "interpretation" — routes audio to the correct WebSocket session
   deviceId: string // empty string = use system default mic
   sampleRate: number
   noiseGateThreshold: number
@@ -15,6 +16,7 @@ interface UseAudioCaptureOptions {
 // For virtual devices (BlackHole, etc.) in Tauri mode, delegates to cpal native
 // capture because WKWebView cannot access them via getUserMedia.
 export function useAudioCapture({
+  sessionId,
   deviceId,
   sampleRate,
   noiseGateThreshold,
@@ -41,7 +43,7 @@ export function useAudioCapture({
   const usingNativeCaptureRef = useRef(false)
 
   const startCapture = useCallback(async () => {
-    console.log('[AudioCapture] startCapture called, deviceId:', deviceId)
+    console.log(`[AudioCapture:${sessionId}] startCapture called, deviceId:`, deviceId)
 
     try {
       // In Tauri mode, check if this is a virtual device that WKWebView cannot access.
@@ -51,11 +53,11 @@ export function useAudioCapture({
         const isVirtual = /blackhole|loopback|soundflower|zoomaudio|teams audio/i.test(cpalName)
 
         if (isVirtual) {
-          console.log('[AudioCapture] Virtual device detected, using native cpal capture:', cpalName)
-          await api.realtime.startNativeCapture(cpalName)
+          console.log(`[AudioCapture:${sessionId}] Virtual device detected, using native cpal capture:`, cpalName)
+          await api.realtime.startNativeCapture(sessionId, cpalName)
           usingNativeCaptureRef.current = true
           // Subscribe to audio level events from native capture
-          nativeLevelUnsubRef.current = api.realtime.onNativeAudioLevel(({ level }) => {
+          nativeLevelUnsubRef.current = api.realtime.onNativeAudioLevel(sessionId, ({ level }) => {
             onAudioLevelRef.current(level)
           })
           return
@@ -74,13 +76,13 @@ export function useAudioCapture({
           )
           if (match) {
             resolvedDeviceId = match.deviceId
-            console.log('[AudioCapture] Resolved cpal name to browser deviceId:', cpalName, '->', resolvedDeviceId.slice(0, 16) + '...')
+            console.log(`[AudioCapture:${sessionId}] Resolved cpal name to browser deviceId:`, cpalName, '->', resolvedDeviceId.slice(0, 16) + '...')
           } else {
-            console.warn('[AudioCapture] No browser device matched cpal name:', cpalName, '— falling back to default')
+            console.warn(`[AudioCapture:${sessionId}] No browser device matched cpal name:`, cpalName, '— falling back to default')
             resolvedDeviceId = ''
           }
         } catch {
-          console.warn('[AudioCapture] enumerateDevices failed, using default')
+            console.warn(`[AudioCapture:${sessionId}] enumerateDevices failed, using default`)
           resolvedDeviceId = ''
         }
       }
@@ -98,11 +100,11 @@ export function useAudioCapture({
       }
 
       // Request audio stream
-      console.log('[AudioCapture] Requesting getUserMedia...')
+      console.log(`[AudioCapture:${sessionId}] Requesting getUserMedia...`)
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: audioConstraints
       })
-      console.log('[AudioCapture] getUserMedia granted, tracks:', stream.getAudioTracks().length)
+      console.log(`[AudioCapture:${sessionId}] getUserMedia granted, tracks:`, stream.getAudioTracks().length)
 
       streamRef.current = stream
 
@@ -113,12 +115,12 @@ export function useAudioCapture({
       const audioContext = new AudioContext({ sampleRate })
       audioContextRef.current = audioContext
       const actualRate = audioContext.sampleRate
-      console.log('[AudioCapture] AudioContext created, state:', audioContext.state, 'requestedRate:', sampleRate, 'actualRate:', actualRate)
+      console.log(`[AudioCapture:${sessionId}] AudioContext created, state:`, audioContext.state, 'requestedRate:', sampleRate, 'actualRate:', actualRate)
 
       // Resume AudioContext if suspended (required by some browsers)
       if (audioContext.state === 'suspended') {
         await audioContext.resume()
-        console.log('[AudioCapture] AudioContext resumed')
+        console.log(`[AudioCapture:${sessionId}] AudioContext resumed`)
       }
 
       // The worklet always outputs 1024 samples at the TARGET rate (24kHz).
@@ -207,7 +209,7 @@ export function useAudioCapture({
       const workletUrl = URL.createObjectURL(blob)
       await audioContext.audioWorklet.addModule(workletUrl)
       URL.revokeObjectURL(workletUrl)
-      console.log('[AudioCapture] AudioWorklet loaded')
+      console.log(`[AudioCapture:${sessionId}] AudioWorklet loaded`)
 
       const source = audioContext.createMediaStreamSource(stream)
       const workletNode = new AudioWorkletNode(audioContext, 'pcm-processor', {
@@ -232,13 +234,13 @@ export function useAudioCapture({
           const base64 = btoa(binary)
 
           if (chunkCount === 1) {
-            console.log('[AudioCapture] First audio chunk sent, size:', base64.length)
+            console.log(`[AudioCapture:${sessionId}] First audio chunk sent, size:`, base64.length)
           }
           // Skip sending when muted (TTS playing — prevents echo loop)
           if (!mutedRef.current) {
             // Always send audio (including silence) so server VAD can
             // detect speech boundaries and recorder captures gaps
-            api.realtime.sendAudioChunk(base64)
+            api.realtime.sendAudioChunk(sessionId, base64)
           }
           // Noise gate only affects UI level display
           const displayLevel = level > noiseGateThresholdRef.current ? level : 0
@@ -248,21 +250,21 @@ export function useAudioCapture({
 
       source.connect(workletNode)
       workletNode.connect(audioContext.destination)
-      console.log('[AudioCapture] Audio pipeline connected and running')
+      console.log(`[AudioCapture:${sessionId}] Audio pipeline connected and running`)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      console.error('[AudioCapture] Failed to start:', message)
+      console.error(`[AudioCapture:${sessionId}] Failed to start:`, message)
       if (onErrorRef.current) {
         onErrorRef.current(`麦克风启动失败: ${message}`)
       }
     }
-  }, [deviceId, sampleRate, onAudioLevel, echoCancellation])
+  }, [sessionId, deviceId, sampleRate, onAudioLevel, echoCancellation])
 
   const stopCapture = useCallback(() => {
     // Stop native capture if it was used
     if (usingNativeCaptureRef.current) {
-      api.realtime.stopNativeCapture().catch((e) =>
-        console.error('[AudioCapture] Failed to stop native capture:', e)
+      api.realtime.stopNativeCapture(sessionId).catch((e) =>
+        console.error(`[AudioCapture:${sessionId}] Failed to stop native capture:`, e)
       )
       usingNativeCaptureRef.current = false
     }
@@ -285,10 +287,10 @@ export function useAudioCapture({
       streamRef.current.getTracks().forEach((track) => track.stop())
       streamRef.current = null
     }
-  }, [])
+  }, [sessionId])
 
   useEffect(() => {
-    console.log('[AudioCapture] enabled changed:', enabled)
+    console.log(`[AudioCapture:${sessionId}] enabled changed:`, enabled)
     if (enabled) {
       startCapture()
     } else {
@@ -304,11 +306,11 @@ export function useAudioCapture({
   const setMuted = useCallback((value: boolean) => {
     mutedRef.current = value
     if (usingNativeCaptureRef.current) {
-      api.realtime.setNativeCaptureMuted(value).catch((e) =>
-        console.error('[AudioCapture] Failed to set native mute:', e)
+      api.realtime.setNativeCaptureMuted(sessionId, value).catch((e) =>
+        console.error(`[AudioCapture:${sessionId}] Failed to set native mute:`, e)
       )
     }
-  }, [])
+  }, [sessionId])
 
   return { startCapture, stopCapture, setMuted }
 }
