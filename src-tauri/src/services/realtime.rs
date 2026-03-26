@@ -63,8 +63,7 @@ pub async fn connect(
     api_key: &str,
     source_language: &str,
     target_language: &str,
-    enable_tts: bool,
-    tts_voice: &str,
+    _tts_voice: &str,
     silence_duration_ms: u32,
     vad_threshold: f32,
     custom_prompt: &str,
@@ -151,18 +150,9 @@ pub async fn connect(
         }
     });
 
-    if enable_tts {
-        session["output_modalities"] = serde_json::json!(["audio"]);
-        session["audio"]["output"] = serde_json::json!({
-            "voice": tts_voice,
-            "format": {
-                "type": "audio/pcm",
-                "rate": 24000
-            }
-        });
-    } else {
-        session["output_modalities"] = serde_json::json!(["text"]);
-    }
+    // GPT Realtime is used for transcription/translation only — never produce audio.
+    // TTS is handled separately via api.tts.synthesize.
+    session["output_modalities"] = serde_json::json!(["text"]);
 
     let session_update = serde_json::json!({
         "type": "session.update",
@@ -174,8 +164,8 @@ pub async fn connect(
         .await
         .map_err(|e| format!("Failed to send session.update: {}", e))?;
 
-    log::info!("[{}] WebSocket connected, session.update sent (TTS: {}):\n{}", session_id, enable_tts, serde_json::to_string_pretty(&session_update).unwrap_or_default());
-    emit_debug(&app, &format!("[{}] WS connected, session.update sent (TTS={})", session_id, enable_tts));
+    log::info!("[{}] WebSocket connected, session.update sent (TTS: disabled):\n{}", session_id, serde_json::to_string_pretty(&session_update).unwrap_or_default());
+    emit_debug(&app, &format!("[{}] WS connected, session.update sent (TTS=disabled)", session_id));
 
     // Insert session into state BEFORE spawning the reader task.
     // This prevents a race where the server's session.created arrives

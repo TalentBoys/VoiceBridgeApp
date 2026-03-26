@@ -145,7 +145,7 @@ export function useMeeting(sessionId: MeetingSessionId) {
               sessionId,
               sourceLanguage: sourceLangRef.current,
               targetLanguage: targetLangRef.current,
-              enableTTS: settings.audio.enableTTS,
+              enableTTS: false,
               ttsVoice: settings.audio.ttsVoice,
               silenceDurationMs: settings.audio.silenceDurationMs,
               vadThreshold: settings.audio.vadThreshold

@@ -18,7 +18,6 @@ pub async fn realtime_connect(
     let session_id = config.get("sessionId").and_then(|v| v.as_str()).unwrap_or("meeting").to_string();
     let source_language = config.get("sourceLanguage").and_then(|v| v.as_str()).unwrap_or("en").to_string();
     let target_language = config.get("targetLanguage").and_then(|v| v.as_str()).unwrap_or("zh").to_string();
-    let enable_tts = config.get("enableTTS").and_then(|v| v.as_bool()).unwrap_or(false);
     let tts_voice = config.get("ttsVoice").and_then(|v| v.as_str()).unwrap_or("alloy").to_string();
     let silence_duration_ms = config.get("silenceDurationMs").and_then(|v| v.as_u64()).unwrap_or(300) as u32;
     let vad_threshold = config.get("vadThreshold").and_then(|v| v.as_f64()).unwrap_or(0.5) as f32;
@@ -32,7 +31,6 @@ pub async fn realtime_connect(
         &api_key,
         &source_language,
         &target_language,
-        enable_tts,
         &tts_voice,
         silence_duration_ms,
         vad_threshold,
