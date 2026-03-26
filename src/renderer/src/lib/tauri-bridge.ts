@@ -78,6 +78,15 @@ export const api = {
       invoke('audio_parse_devices', { devices }),
     listInputDevices: () => invoke('audio_list_input_devices'),
     listOutputDevices: () => invoke('audio_list_output_devices'),
+
+    // Native cpal audio output — precise device routing
+    outputSetPrimary: (deviceName?: string) =>
+      invoke<boolean>('audio_output_set_primary', { deviceName: deviceName ?? null }),
+    outputSetMirror: (deviceName?: string) =>
+      invoke<boolean>('audio_output_set_mirror', { deviceName: deviceName ?? null }),
+    outputStop: () => invoke<boolean>('audio_output_stop'),
+    playPcm: (base64Audio: string) =>
+      invoke<void>('audio_play_pcm', { base64Audio }),
   },
 
   realtime: {
@@ -167,11 +176,12 @@ export const api = {
       sourceLanguage: string
       targetLanguage: string
       audioSource: string
+      sessionId?: string
     }) => invoke('meeting_create', { options }),
 
-    stop: (id: string) => invoke('meeting_stop', { id }),
-    pause: (id: string) => invoke('meeting_pause', { id }),
-    resume: (id: string) => invoke('meeting_resume', { id }),
+    stop: (id: string, sessionId?: string) => invoke('meeting_stop', { id, sessionId }),
+    pause: (id: string, sessionId?: string) => invoke('meeting_pause', { id, sessionId }),
+    resume: (id: string, sessionId?: string) => invoke('meeting_resume', { id, sessionId }),
     list: () => invoke('meeting_list'),
     load: (id: string) => invoke('meeting_load', { id }),
     delete: (id: string) => invoke('meeting_delete', { id }),
@@ -181,8 +191,8 @@ export const api = {
     updateSpeakerMap: (id: string, speakerMap: Record<string, string>) =>
       invoke('meeting_update_speaker_map', { id, speakerMap }),
 
-    addEntry: (entry: unknown) => {
-      invoke('meeting_add_entry', { entry }).catch((e: unknown) =>
+    addEntry: (entry: unknown, sessionId?: string) => {
+      invoke('meeting_add_entry', { entry, sessionId }).catch((e: unknown) =>
         console.error('[bridge] addEntry error:', e)
       )
     },

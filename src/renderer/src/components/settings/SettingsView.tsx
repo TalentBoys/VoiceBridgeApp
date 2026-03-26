@@ -24,7 +24,7 @@ const DISPLAY_LANGUAGE_OPTIONS: Array<{ value: string; label: string }> = [
 
 export function SettingsView() {
   const { settings, loaded, loadSettings, updateSettings } = useSettingsStore()
-  const { devices, hasVirtualDevice, virtualDevices, refresh: refreshDevices, loading: devicesLoading } = useAudioDevices()
+  const { devices, outputDevices, hasVirtualDevice, virtualDevices, refresh: refreshDevices, loading: devicesLoading } = useAudioDevices()
   const { t, setLocale } = useTranslation()
 
   // Toggle visibility of the API key field
@@ -48,6 +48,7 @@ export function SettingsView() {
   const [ttsLogs, setTtsLogs] = useState<string[]>([])
   const ttsTestCtxRef = useRef<AudioContext | null>(null)
   const ttsLogRef = useRef<HTMLPreElement | null>(null)
+  const [ttsTestOutputDevice, setTtsTestOutputDevice] = useState('')
 
   // Recording state for speaker registration
   const [recordedAudioBlob, setRecordedAudioBlob] = useState<Blob | null>(null)
@@ -267,6 +268,7 @@ export function SettingsView() {
     ttsLog(`Sending: voice=${settings.audio.ttsVoice}, model=${settings.audio.ttsModel}, lang=${lang}`)
     ttsLog(`Text (${text.length} chars): "${text.length > 80 ? text.slice(0, 80) + '...' : text}"`)
     ttsLog(`Endpoint: ${isQwenTTS ? settings.api.ttsUrl + ' (Qwen stream-text)' : 'OpenAI'}`)
+    ttsLog(`Output device: ${ttsTestOutputDevice || '(System Default Speaker)'}`)
 
     const t0 = Date.now()
     try {
@@ -298,37 +300,50 @@ export function SettingsView() {
       ttsLog(`First 16 bytes (hex): ${first16}`)
 
       // Play
-      ttsLog('Playing audio...')
       setTtsTestStatus('playing')
-      const bytes = new Uint8Array(binaryStr.length)
-      for (let i = 0; i < binaryStr.length; i++) {
-        bytes[i] = binaryStr.charCodeAt(i)
-      }
-      const int16 = new Int16Array(bytes.buffer)
-      const float32 = new Float32Array(int16.length)
-      for (let i = 0; i < int16.length; i++) {
-        float32[i] = int16[i] / 0x8000
-      }
 
-      // Check for silence
-      const maxAmp = float32.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
-      ttsLog(`Max amplitude: ${maxAmp.toFixed(4)} ${maxAmp < 0.01 ? '(SILENT!)' : ''}`)
-
-      if (!ttsTestCtxRef.current || ttsTestCtxRef.current.state === 'closed') {
-        ttsTestCtxRef.current = new AudioContext({ sampleRate: 24000 })
-      }
-      const ctx = ttsTestCtxRef.current
-      ttsLog(`AudioContext: state=${ctx.state}, sampleRate=${ctx.sampleRate}`)
-      const buf = ctx.createBuffer(1, float32.length, 24000)
-      buf.copyToChannel(float32, 0)
-      const source = ctx.createBufferSource()
-      source.buffer = buf
-      source.connect(ctx.destination)
-      source.onended = () => {
+      if (ttsTestOutputDevice) {
+        // Use Rust cpal native output for specific device
+        ttsLog(`Playing via native cpal → ${ttsTestOutputDevice}`)
+        await api.audio.outputSetPrimary(ttsTestOutputDevice)
+        await api.audio.playPcm(base64Audio)
+        ttsLog(`Audio pushed to ${ttsTestOutputDevice}, waiting ${durSec}s...`)
+        await new Promise(resolve => setTimeout(resolve, parseFloat(durSec) * 1000 + 200))
+        await api.audio.outputStop()
         ttsLog('Playback finished.')
         setTtsTestStatus('idle')
+      } else {
+        // Use Web Audio API for default speaker
+        ttsLog('Playing via Web Audio (default speaker)...')
+        const bytes = new Uint8Array(binaryStr.length)
+        for (let i = 0; i < binaryStr.length; i++) {
+          bytes[i] = binaryStr.charCodeAt(i)
+        }
+        const int16 = new Int16Array(bytes.buffer)
+        const float32 = new Float32Array(int16.length)
+        for (let i = 0; i < int16.length; i++) {
+          float32[i] = int16[i] / 0x8000
+        }
+
+        const maxAmp = float32.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
+        ttsLog(`Max amplitude: ${maxAmp.toFixed(4)} ${maxAmp < 0.01 ? '(SILENT!)' : ''}`)
+
+        if (!ttsTestCtxRef.current || ttsTestCtxRef.current.state === 'closed') {
+          ttsTestCtxRef.current = new AudioContext({ sampleRate: 24000 })
+        }
+        const ctx = ttsTestCtxRef.current
+        ttsLog(`AudioContext: state=${ctx.state}, sampleRate=${ctx.sampleRate}`)
+        const buf = ctx.createBuffer(1, float32.length, 24000)
+        buf.copyToChannel(float32, 0)
+        const source = ctx.createBufferSource()
+        source.buffer = buf
+        source.connect(ctx.destination)
+        source.onended = () => {
+          ttsLog('Playback finished.')
+          setTtsTestStatus('idle')
+        }
+        source.start()
       }
-      source.start()
     } catch (err: unknown) {
       const elapsed = Date.now() - t0
       const msg = err instanceof Error ? err.message : String(err)
@@ -465,6 +480,23 @@ export function SettingsView() {
                 </option>
               ))}
             </select>
+          </Field>
+          <Field label={t('settings.translation.translationMethod')}>
+            <select
+              value={settings.translation.translationMethod || 'flash'}
+              onChange={(e) =>
+                updateSettings({
+                  translation: { ...settings.translation, translationMethod: e.target.value as 'flash' | 'realtime' }
+                })
+              }
+              className="input-field"
+            >
+              <option value="flash">{t('settings.translation.methodFlash')}</option>
+              <option value="realtime">{t('settings.translation.methodRealtime')}</option>
+            </select>
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.translation.translationMethodDesc')}
+            </p>
           </Field>
           <Field label={t('settings.translation.fallbackModel')}>
             <select
@@ -987,6 +1019,26 @@ export function SettingsView() {
               className="input-field font-mono text-xs resize-none"
               placeholder="Enter text to synthesize..."
             />
+            <div className="mt-2">
+              <label className="text-xs text-muted-foreground mb-1 block">Output Device</label>
+              <select
+                value={ttsTestOutputDevice}
+                onChange={(e) => setTtsTestOutputDevice(e.target.value)}
+                className="input-field text-xs"
+              >
+                <option value="">System Default (Web Audio)</option>
+                {outputDevices.map((d) => (
+                  <option key={d.deviceId} value={d.deviceId}>
+                    {d.label}{d.isVirtualDevice ? ' (Virtual)' : ''}
+                  </option>
+                ))}
+              </select>
+              {ttsTestOutputDevice && (
+                <p className="text-[10px] text-muted-foreground mt-1">
+                  Native cpal output — audio will play exclusively on this device
+                </p>
+              )}
+            </div>
             <div className="flex items-center gap-2 mt-2">
               <button
                 onClick={handleTtsTest}

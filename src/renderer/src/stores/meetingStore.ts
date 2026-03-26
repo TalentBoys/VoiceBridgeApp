@@ -18,7 +18,9 @@ const defaultSessionState = (): SessionState => ({
 })
 
 interface MeetingState {
-  // Current active meeting
+  // Per-session active meeting records
+  currentMeetings: Record<MeetingSessionId, MeetingRecord | null>
+  // Convenience: primary meeting reference (meeting session, or interpretation if meeting is null)
   currentMeeting: MeetingRecord | null
   // Per-session state
   sessions: Record<MeetingSessionId, SessionState>
@@ -29,6 +31,7 @@ interface MeetingState {
 
   // Actions
   setCurrentMeeting: (meeting: MeetingRecord | null) => void
+  setCurrentMeetingForSession: (sid: MeetingSessionId, meeting: MeetingRecord | null) => void
   setIsEnding: (ending: boolean) => void
   setSessionState: (sid: MeetingSessionId, state: SessionState['sessionState']) => void
   addEntry: (sid: MeetingSessionId, entry: TranscriptEntry) => void
@@ -43,6 +46,10 @@ interface MeetingState {
 }
 
 export const useMeetingStore = create<MeetingState>((set, get) => ({
+  currentMeetings: {
+    meeting: null,
+    interpretation: null,
+  },
   currentMeeting: null,
   sessions: {
     meeting: defaultSessionState(),
@@ -51,7 +58,21 @@ export const useMeetingStore = create<MeetingState>((set, get) => ({
   duration: 0,
   isEnding: false,
 
-  setCurrentMeeting: (meeting) => set({ currentMeeting: meeting }),
+  setCurrentMeeting: (meeting) => set({
+    currentMeeting: meeting,
+    currentMeetings: { meeting: null, interpretation: null },
+  }),
+
+  setCurrentMeetingForSession: (sid, meeting) =>
+    set((s) => {
+      const updated = { ...s.currentMeetings, [sid]: meeting }
+      return {
+        currentMeetings: updated,
+        // Derive currentMeeting: prefer meeting session, fall back to interpretation
+        currentMeeting: updated.meeting ?? updated.interpretation,
+      }
+    }),
+
   setIsEnding: (ending) => set({ isEnding: ending }),
 
   setSessionState: (sid, state) =>
@@ -157,12 +178,17 @@ export const useMeetingStore = create<MeetingState>((set, get) => ({
         },
       }))
     } else {
-      // Clear all sessions
+      // Clear all sessions and meetings
       set({
         sessions: {
           meeting: defaultSessionState(),
           interpretation: defaultSessionState(),
         },
+        currentMeetings: {
+          meeting: null,
+          interpretation: null,
+        },
+        currentMeeting: null,
         duration: 0,
       })
     }

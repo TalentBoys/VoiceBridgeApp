@@ -14,6 +14,8 @@ type Producer = ringbuf::HeapProd<f32>;
 pub(crate) struct AudioProducers {
     primary: Option<Producer>,
     mirror: Option<Producer>,
+    primary_sample_rate: u32,
+    mirror_sample_rate: u32,
 }
 
 pub struct AudioOutputState(pub Arc<Mutex<AudioProducers>>);
@@ -23,6 +25,8 @@ impl AudioOutputState {
         Self(Arc::new(Mutex::new(AudioProducers {
             primary: None,
             mirror: None,
+            primary_sample_rate: INPUT_SAMPLE_RATE,
+            mirror_sample_rate: INPUT_SAMPLE_RATE,
         })))
     }
 
@@ -88,18 +92,17 @@ fn find_device_by_name(name: &str) -> Result<cpal::Device, String> {
     Err(format!("Device not found: {}", name))
 }
 
+/// Return value includes the device sample rate so callers can resample before pushing.
 fn create_output_stream(
     device: &cpal::Device,
-) -> Result<(cpal::Stream, Producer), String> {
+) -> Result<(cpal::Stream, Producer, u32), String> {
     let config = device.default_output_config().map_err(|e| format!("No output config: {}", e))?;
     let channels = config.channels() as usize;
     let device_sample_rate = config.sample_rate().0;
 
-    // Ring buffer: 2 seconds of audio at device sample rate
-    let rb = HeapRb::<f32>::new(device_sample_rate as usize * channels * 2);
+    // Ring buffer: 30 seconds of audio at device sample rate (enough for long TTS)
+    let rb = HeapRb::<f32>::new(device_sample_rate as usize * channels * 30);
     let (producer, mut consumer) = rb.split();
-
-    let _resample_ratio = device_sample_rate as f64 / INPUT_SAMPLE_RATE as f64;
 
     let stream = device
         .build_output_stream(
@@ -119,7 +122,7 @@ fn create_output_stream(
 
     stream.play().map_err(|e| format!("Failed to play stream: {}", e))?;
 
-    Ok((stream, producer))
+    Ok((stream, producer, device_sample_rate))
 }
 
 pub async fn set_primary_device(
@@ -133,7 +136,7 @@ pub async fn set_primary_device(
             .ok_or_else(|| "No default output device".to_string())?,
     };
 
-    let (stream, producer) = create_output_stream(&device)?;
+    let (stream, producer, device_rate) = create_output_stream(&device)?;
 
     // Store stream to keep it alive
     STREAMS.lock().map_err(|e| e.to_string())?.push(Box::new(StreamHolder(stream)));
@@ -141,6 +144,7 @@ pub async fn set_primary_device(
     // Store producer
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     guard.primary = Some(producer);
+    guard.primary_sample_rate = device_rate;
 
     log::info!("Primary output device set: {}", device.name().unwrap_or_default());
     Ok(true)
@@ -152,12 +156,13 @@ pub async fn set_mirror_device(
 ) -> Result<bool, String> {
     if let Some(name) = device_name {
         let device = find_device_by_name(&name)?;
-        let (stream, producer) = create_output_stream(&device)?;
+        let (stream, producer, device_rate) = create_output_stream(&device)?;
 
         STREAMS.lock().map_err(|e| e.to_string())?.push(Box::new(StreamHolder(stream)));
 
         let mut guard = state.0.lock().map_err(|e| e.to_string())?;
         guard.mirror = Some(producer);
+        guard.mirror_sample_rate = device_rate;
         log::info!("Mirror output device set: {}", name);
     } else {
         let mut guard = state.0.lock().map_err(|e| e.to_string())?;
@@ -175,6 +180,25 @@ pub async fn stop(state: AudioOutputState) -> Result<bool, String> {
     STREAMS.lock().map_err(|e| e.to_string())?.clear();
     log::info!("Audio output stopped");
     Ok(true)
+}
+
+/// Linear-interpolation resample from INPUT_SAMPLE_RATE to target_rate.
+fn resample(samples: &[f32], target_rate: u32) -> Vec<f32> {
+    if target_rate == INPUT_SAMPLE_RATE || samples.is_empty() {
+        return samples.to_vec();
+    }
+    let ratio = INPUT_SAMPLE_RATE as f64 / target_rate as f64;
+    let out_len = ((samples.len() as f64) / ratio).ceil() as usize;
+    let mut out = Vec::with_capacity(out_len);
+    for i in 0..out_len {
+        let src_pos = i as f64 * ratio;
+        let idx = src_pos as usize;
+        let frac = (src_pos - idx as f64) as f32;
+        let a = samples[idx];
+        let b = if idx + 1 < samples.len() { samples[idx + 1] } else { a };
+        out.push(a + frac * (b - a));
+    }
+    out
 }
 
 pub async fn play_pcm(state: AudioOutputState, base64_audio: &str) -> Result<(), String> {
@@ -203,20 +227,40 @@ pub async fn play_pcm(state: AudioOutputState, base64_audio: &str) -> Result<(),
         set_primary_device(state.clone(), None).await?;
     }
 
-    // Now push samples
-    let mut guard = state.0.lock().map_err(|e| e.to_string())?;
+    // Push samples (lock scope is brief)
+    {
+        let mut guard = state.0.lock().map_err(|e| e.to_string())?;
 
-    // Push samples to primary
-    if let Some(ref mut prod) = guard.primary {
-        for &sample in &samples {
-            let _ = prod.try_push(sample);
+        let primary_rate = guard.primary_sample_rate;
+        let mirror_rate = guard.mirror_sample_rate;
+
+        if let Some(ref mut prod) = guard.primary {
+            let resampled = resample(&samples, primary_rate);
+            for &sample in &resampled {
+                let _ = prod.try_push(sample);
+            }
+        }
+        if let Some(ref mut prod) = guard.mirror {
+            let resampled = resample(&samples, mirror_rate);
+            for &sample in &resampled {
+                let _ = prod.try_push(sample);
+            }
         }
     }
-    // Push samples to mirror
-    if let Some(ref mut prod) = guard.mirror {
-        for &sample in &samples {
-            let _ = prod.try_push(sample);
+
+    // Wait until the ring buffer has been fully consumed by the audio output callback
+    loop {
+        let occupied = {
+            let guard = state.0.lock().map_err(|e| e.to_string())?;
+            match &guard.primary {
+                Some(prod) => prod.occupied_len(),
+                None => 0,
+            }
+        };
+        if occupied == 0 {
+            break;
         }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 
     Ok(())

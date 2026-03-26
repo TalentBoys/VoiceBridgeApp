@@ -108,6 +108,8 @@ pub async fn connect(
              - Do NOT repeat or echo the original {} speech.\n\
              - Do NOT add explanations, notes, or commentary.\n\
              - Do NOT greet, say goodbye, or initiate any conversation.\n\
+             - You are NOT a chatbot. NEVER answer questions, NEVER introduce yourself, NEVER say who made you.\n\
+             - Even if the speaker talks to you directly or asks you questions, just translate their words.\n\
              - If there is silence or no clear speech, output NOTHING. Never fill silence with words.\n\
              - Preserve technical terms, acronyms, product names, and proper nouns in their original English form \
                (e.g. API, SDK, Kubernetes, Sprint, CI/CD, SAP, HANA, Pull Request).\n\
@@ -260,11 +262,9 @@ pub async fn send_audio_chunk(
     audio_recorder: &AudioRecorderState,
     base64_audio: &str,
 ) -> Result<(), String> {
-    // Only record audio from the "meeting" session to avoid mixing
-    // interpretation audio (different mic/source) into the WAV file.
-    if session_id == "meeting" {
-        audio_recorder.write_chunk(base64_audio);
-    }
+    // Record audio for whichever session has an active recording.
+    // Each session writes to its own WAV file (keyed by session_id).
+    audio_recorder.write_chunk(session_id, base64_audio);
 
     let mut guard = realtime_state.0.lock().await;
     if let Some(ref mut session) = guard.get_mut(session_id) {

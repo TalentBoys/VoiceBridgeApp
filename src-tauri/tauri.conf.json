@@ -46,7 +46,8 @@
     ],
     "macOS": {
       "entitlements": "./Entitlements.plist",
-      "minimumSystemVersion": "13.0"
+      "minimumSystemVersion": "13.0",
+      "signingIdentity": "Developer ID Application: Yu Jin (R7VZ438Y25)"
     }
   },
   "plugins": {

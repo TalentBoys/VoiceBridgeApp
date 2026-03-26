@@ -1,5 +1,6 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
 import { useArchiveStore } from '../../stores/archiveStore'
+import { useAppStore } from '../../stores/appStore'
 import {
   Search, Trash2, FileText, Clock, Loader2, GripHorizontal,
   CheckSquare, Square, Pencil, X, Users, Play, Pause, Volume2, Download
@@ -11,6 +12,7 @@ import { api } from '../../lib/tauri-bridge'
 import { useTranslation } from '../../i18n'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog'
+import { downloadDir } from '@tauri-apps/api/path'
 
 // Color palette for speaker badges (same as TranscriptPanel)
 const SPEAKER_COLORS = [
@@ -38,6 +40,7 @@ function formatSpeakerLabel(label: string, speakerMap?: Record<string, string>):
 
 export function ArchiveView() {
   const { t, locale } = useTranslation()
+  const currentPage = useAppStore((s) => s.currentPage)
 
   const {
     meetings,
@@ -105,8 +108,10 @@ export function ArchiveView() {
   }, [summaryHeight])
 
   useEffect(() => {
-    loadMeetings()
-  }, [loadMeetings])
+    if (currentPage === 'archive') {
+      loadMeetings()
+    }
+  }, [currentPage, loadMeetings])
 
   // Focus rename input when entering rename mode
   useEffect(() => {
@@ -270,9 +275,10 @@ export function ArchiveView() {
     if (!selectedMeeting) return
     const suffixMap = { original: 'original', translation: 'translation', bilingual: 'bilingual' }
     const defaultName = `${selectedMeeting.title}-${suffixMap[mode]}.txt`
+    const downloads = await downloadDir()
     const path = await save({
       filters: [{ name: 'Text', extensions: ['txt'] }],
-      defaultPath: defaultName,
+      defaultPath: `${downloads}/${defaultName}`,
     })
     if (path) {
       try {
@@ -288,9 +294,10 @@ export function ArchiveView() {
     if (!selectedMeeting?.audioFilePath) return
     const ext = selectedMeeting.audioFilePath.split('.').pop() || 'wav'
     const defaultName = `${selectedMeeting.title}.${ext}`
+    const downloads = await downloadDir()
     const path = await save({
       filters: [{ name: 'Audio', extensions: [ext] }],
-      defaultPath: defaultName,
+      defaultPath: `${downloads}/${defaultName}`,
     })
     if (path) {
       try {
@@ -773,8 +780,12 @@ function AudioPlayer({ filePath }: { filePath: string }) {
 }
 
 function formatTimestamp(ms: number): string {
-  const totalSeconds = Math.floor(ms / 1000)
-  const minutes = Math.floor(totalSeconds / 60)
+  const totalSeconds = Math.floor(Number(ms) / 1000)
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
   const seconds = totalSeconds % 60
+  if (hours > 0) {
+    return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`
+  }
   return `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`
 }

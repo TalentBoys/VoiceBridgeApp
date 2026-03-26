@@ -14,6 +14,7 @@ pub fn meeting_create(
     let source_language = options.get("sourceLanguage").and_then(|v| v.as_str()).unwrap_or("en").to_string();
     let target_language = options.get("targetLanguage").and_then(|v| v.as_str()).unwrap_or("zh").to_string();
     let audio_source = options.get("audioSource").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let session_id = options.get("sessionId").and_then(|v| v.as_str()).unwrap_or("meeting").to_string();
 
     // Ensure data dir is set from settings
     let settings = settings_state.inner.lock().map_err(|e| e.to_string())?;
@@ -29,9 +30,12 @@ pub fn meeting_create(
     drop(settings);
 
     let now = chrono::Utc::now();
+    let title_suffix = if session_id == "interpretation" { " (Interpretation)" } else { "" };
+    let title = format!("Meeting {}{}", now.format("%Y-%m-%d %H:%M"), title_suffix);
+
     let meeting = MeetingRecord {
         id: uuid::Uuid::new_v4().to_string(),
-        title: format!("Meeting {}", now.format("%Y-%m-%d %H:%M")),
+        title: title.clone(),
         start_time: now.to_rfc3339(),
         end_time: None,
         status: "recording".to_string(),
@@ -45,42 +49,47 @@ pub fn meeting_create(
     };
 
     meeting_state.save(&meeting)?;
-    meeting_state.set_active(Some(&meeting.id));
+    meeting_state.set_active(&session_id, Some(&meeting.id));
 
     // Start audio recording if enabled, using meeting title as filename
     if enable_recording && !recording_dir.is_empty() {
-        audio_recorder.start_recording(&meeting.title, &recording_dir);
+        audio_recorder.start_recording(&session_id, &title, &recording_dir);
     }
 
-    log::info!("Meeting created: {}", meeting.id);
+    log::info!("Meeting created: {} (session={})", meeting.id, session_id);
     Ok(meeting)
 }
 
 #[tauri::command]
 pub fn meeting_stop(
     id: String,
+    session_id: Option<String>,
     state: State<'_, MeetingStoreState>,
     audio_recorder: State<'_, AudioRecorderState>,
 ) -> Result<Option<MeetingRecord>, String> {
+    let sid = session_id.unwrap_or_else(|| "meeting".to_string());
+
     // Stop recording first (outside the write lock — no contention with JSON ops)
-    let audio_path = audio_recorder.stop_recording()
+    let audio_path = audio_recorder.stop_recording(&sid)
         .map(|p| p.to_string_lossy().to_string());
 
     // Atomically finalize: load latest file, update status/endTime/audioPath, save,
     // then clear active — all under the write lock so concurrent append_entry calls
     // cannot interleave and overwrite the finalized data.
-    let result = state.stop_and_finalize(&id, audio_path)?;
-    log::info!("Meeting stopped: {}", id);
+    let result = state.stop_and_finalize(&sid, &id, audio_path)?;
+    log::info!("Meeting stopped: {} (session={})", id, sid);
     Ok(result)
 }
 
 #[tauri::command]
 pub fn meeting_pause(
     id: String,
+    session_id: Option<String>,
     state: State<'_, MeetingStoreState>,
     audio_recorder: State<'_, AudioRecorderState>,
 ) -> Result<Option<MeetingRecord>, String> {
-    audio_recorder.set_paused(true);
+    let sid = session_id.unwrap_or_else(|| "meeting".to_string());
+    audio_recorder.set_paused(&sid, true);
     if let Some(mut meeting) = state.load(&id)? {
         meeting.status = "paused".to_string();
         state.save(&meeting)?;
@@ -93,10 +102,12 @@ pub fn meeting_pause(
 #[tauri::command]
 pub fn meeting_resume(
     id: String,
+    session_id: Option<String>,
     state: State<'_, MeetingStoreState>,
     audio_recorder: State<'_, AudioRecorderState>,
 ) -> Result<Option<MeetingRecord>, String> {
-    audio_recorder.set_paused(false);
+    let sid = session_id.unwrap_or_else(|| "meeting".to_string());
+    audio_recorder.set_paused(&sid, false);
     if let Some(mut meeting) = state.load(&id)? {
         meeting.status = "recording".to_string();
         state.save(&meeting)?;
@@ -160,9 +171,14 @@ pub fn meeting_delete_batch(ids: Vec<String>, state: State<'_, MeetingStoreState
 }
 
 #[tauri::command]
-pub fn meeting_add_entry(entry: TranscriptEntry, state: State<'_, MeetingStoreState>) -> Result<(), String> {
-    state.append_entry(&entry)?;
-    log::debug!("meeting_add_entry: {}", entry.id);
+pub fn meeting_add_entry(
+    entry: TranscriptEntry,
+    session_id: Option<String>,
+    state: State<'_, MeetingStoreState>,
+) -> Result<(), String> {
+    let sid = session_id.unwrap_or_else(|| "meeting".to_string());
+    state.append_entry(&sid, &entry)?;
+    log::debug!("meeting_add_entry[{}]: {}", sid, entry.id);
     Ok(())
 }
 
@@ -170,10 +186,11 @@ pub fn meeting_add_entry(entry: TranscriptEntry, state: State<'_, MeetingStoreSt
 pub fn meeting_update_last_entry(update: serde_json::Value, state: State<'_, MeetingStoreState>) -> Result<(), String> {
     let text = update.get("translatedText").and_then(|v| v.as_str()).unwrap_or("");
     let entry_id = update.get("entryId").and_then(|v| v.as_str()).unwrap_or("");
+    let sid = update.get("sessionId").and_then(|v| v.as_str()).unwrap_or("meeting");
     if !text.is_empty() {
-        state.update_entry_translation(entry_id, text)?;
+        state.update_entry_translation(sid, entry_id, text)?;
     }
-    log::debug!("meeting_update_last_entry: id={}, text_len={}", entry_id, text.len());
+    log::debug!("meeting_update_last_entry[{}]: id={}, text_len={}", sid, entry_id, text.len());
     Ok(())
 }
 

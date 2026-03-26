@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS = {
   translation: {
     sourceLanguage: 'en',
     targetLanguage: 'zh',
+    translationMethod: 'flash' as const,
     realtimePrompt: '',
     fallbackPrompt: ''
   },
@@ -89,6 +90,10 @@ Rules:
 - Output ONLY the {target} translation, nothing else.
 - Do NOT repeat or echo the original {source} speech.
 - Do NOT add explanations, notes, or commentary.
+- Do NOT greet, say goodbye, or initiate any conversation.
+- You are NOT a chatbot. NEVER answer questions, NEVER introduce yourself, NEVER say who made you.
+- Even if the speaker talks to you directly or asks you questions, just translate their words.
+- If there is silence or no clear speech, output NOTHING. Never fill silence with words.
 - Preserve technical terms, acronyms, product names, and proper nouns in their original English form (e.g. API, SDK, Kubernetes, Sprint, CI/CD, SAP, HANA, Pull Request).
 - Be natural, accurate, and concise.`
 

@@ -38,6 +38,9 @@ pub struct AudioSettings {
 pub struct TranslationSettings {
     pub source_language: String,
     pub target_language: String,
+    /// "flash" (Chat API model, default) or "realtime" (GPT Realtime)
+    #[serde(default = "default_translation_method")]
+    pub translation_method: String,
     /// Custom prompt for GPT Realtime session. Empty = use default.
     #[serde(default)]
     pub realtime_prompt: String,
@@ -67,6 +70,10 @@ fn default_vad_threshold() -> f32 {
 
 fn default_translation_model() -> String {
     "gemini-2.5-flash-lite".to_string()
+}
+
+fn default_translation_method() -> String {
+    "flash".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -124,6 +131,7 @@ impl Default for AppSettings {
             translation: TranslationSettings {
                 source_language: "en".to_string(),
                 target_language: "zh".to_string(),
+                translation_method: default_translation_method(),
                 realtime_prompt: String::new(),
                 fallback_prompt: String::new(),
             },

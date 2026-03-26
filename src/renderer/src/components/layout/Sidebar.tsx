@@ -92,9 +92,21 @@ export function Sidebar() {
         </div>
       )}
 
-      {/* Version info */}
-      <div className="p-3 text-center">
-        <span className="text-[10px] text-muted-foreground">v1.0.0</span>
+      {/* Authors & Version */}
+      <div className="px-3 pb-3 pt-1">
+        {!sidebarCollapsed && (
+          <div className="flex flex-col items-center gap-1.5 mb-1">
+            <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+              <span>darry.chen</span>
+              <span className="text-muted-foreground/50">&</span>
+              <span>kris.jin</span>
+            </div>
+            <span className="text-[9px] text-muted-foreground/50">@sap.com</span>
+          </div>
+        )}
+        <div className="text-center">
+          <span className="text-[10px] text-muted-foreground/60">v1.0.0</span>
+        </div>
       </div>
     </div>
   )

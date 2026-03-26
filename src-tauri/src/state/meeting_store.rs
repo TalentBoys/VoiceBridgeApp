@@ -54,8 +54,8 @@ pub struct MeetingSummary {
 
 pub struct MeetingStoreState {
     pub data_dir: Mutex<PathBuf>,
-    /// ID of the currently active (recording) meeting, if any.
-    pub active_meeting_id: Mutex<Option<String>>,
+    /// Map of session_id -> meeting_id for currently active (recording) meetings.
+    pub active_meeting_ids: Mutex<HashMap<String, String>>,
     /// Serializes read-modify-write operations on meeting JSON files to prevent
     /// concurrent writes from overwriting each other (e.g. append_entry racing
     /// with meeting_stop).
@@ -71,7 +71,7 @@ impl MeetingStoreState {
         fs::create_dir_all(&data_dir).ok();
         Self {
             data_dir: Mutex::new(data_dir),
-            active_meeting_id: Mutex::new(None),
+            active_meeting_ids: Mutex::new(HashMap::new()),
             write_lock: Mutex::new(()),
         }
     }
@@ -138,21 +138,27 @@ impl MeetingStoreState {
         Ok(true)
     }
 
-    pub fn set_active(&self, id: Option<&str>) {
-        *self.active_meeting_id.lock().unwrap() = id.map(|s| s.to_string());
+    /// Set or clear the active meeting for a specific session.
+    pub fn set_active(&self, session_id: &str, meeting_id: Option<&str>) {
+        let mut map = self.active_meeting_ids.lock().unwrap();
+        match meeting_id {
+            Some(id) => { map.insert(session_id.to_string(), id.to_string()); }
+            None => { map.remove(session_id); }
+        }
     }
 
-    pub fn get_active_id(&self) -> Option<String> {
-        self.active_meeting_id.lock().unwrap().clone()
+    /// Get the active meeting ID for a specific session.
+    pub fn get_active_id(&self, session_id: &str) -> Option<String> {
+        self.active_meeting_ids.lock().unwrap().get(session_id).cloned()
     }
 
-    /// Append a transcript entry to the active meeting file.
-    pub fn append_entry(&self, entry: &TranscriptEntry) -> Result<(), String> {
+    /// Append a transcript entry to the active meeting for a specific session.
+    pub fn append_entry(&self, session_id: &str, entry: &TranscriptEntry) -> Result<(), String> {
         let _lock = self.write_lock.lock().map_err(|e| e.to_string())?;
-        let id = match self.get_active_id() {
+        let id = match self.get_active_id(session_id) {
             Some(id) => id,
             None => {
-                log::debug!("append_entry: no active meeting, skipping");
+                log::debug!("append_entry[{}]: no active meeting, skipping", session_id);
                 return Ok(());
             }
         };
@@ -161,13 +167,13 @@ impl MeetingStoreState {
         self.save(&meeting)
     }
 
-    /// Update a transcript entry's translated text by entry ID in the active meeting file.
-    pub fn update_entry_translation(&self, entry_id: &str, translated_text: &str) -> Result<(), String> {
+    /// Update a transcript entry's translated text by entry ID in the active meeting for a session.
+    pub fn update_entry_translation(&self, session_id: &str, entry_id: &str, translated_text: &str) -> Result<(), String> {
         let _lock = self.write_lock.lock().map_err(|e| e.to_string())?;
-        let id = match self.get_active_id() {
+        let id = match self.get_active_id(session_id) {
             Some(id) => id,
             None => {
-                log::debug!("update_entry_translation: no active meeting, skipping");
+                log::debug!("update_entry_translation[{}]: no active meeting, skipping", session_id);
                 return Ok(());
             }
         };
@@ -188,7 +194,8 @@ impl MeetingStoreState {
     /// Atomically finalize a meeting: load the latest file, set completed status,
     /// end time, and audio path, then save — all under the write lock so no
     /// concurrent append_entry can interleave.
-    pub fn stop_and_finalize(&self, id: &str, audio_path: Option<String>) -> Result<Option<MeetingRecord>, String> {
+    /// Only clears the active mapping for the given session_id.
+    pub fn stop_and_finalize(&self, session_id: &str, id: &str, audio_path: Option<String>) -> Result<Option<MeetingRecord>, String> {
         let _lock = self.write_lock.lock().map_err(|e| e.to_string())?;
         if let Some(mut meeting) = self.load(id)? {
             meeting.status = "completed".to_string();
@@ -197,10 +204,10 @@ impl MeetingStoreState {
                 meeting.audio_file_path = Some(path);
             }
             self.save(&meeting)?;
-            self.set_active(None);
+            self.set_active(session_id, None);
             Ok(Some(meeting))
         } else {
-            self.set_active(None);
+            self.set_active(session_id, None);
             Ok(None)
         }
     }

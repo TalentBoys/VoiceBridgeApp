@@ -33,9 +33,10 @@ const MAX_CONSECUTIVE_DUPES = 1
 export function useMeeting(sessionId: MeetingSessionId) {
   const {
     currentMeeting,
+    currentMeetings,
     sessions,
     duration,
-    setCurrentMeeting,
+    setCurrentMeetingForSession,
     setSessionState,
     addEntry,
     appendTranslationDelta,
@@ -60,8 +61,8 @@ export function useMeeting(sessionId: MeetingSessionId) {
   // Track recent transcripts for deduplication
   const recentTranscriptsRef = useRef<{ text: string; time: number }[]>([])
   // Force all translations through Chat API fallback (skip Realtime translation)
-  const forceFallbackRef = useRef(false)
-  const [forceFallback, _setForceFallback] = useState(false)
+  const forceFallbackRef = useRef(settings.translation.translationMethod === 'flash')
+  const [forceFallback, _setForceFallback] = useState(settings.translation.translationMethod === 'flash')
   const setForceFallback = useCallback((val: boolean) => {
     forceFallbackRef.current = val
     _setForceFallback(val)
@@ -77,10 +78,15 @@ export function useMeeting(sessionId: MeetingSessionId) {
   }, [])
 
   // Refs for reading latest language values inside stable callbacks
+  // Only sync from global settings when no session is active;
+  // once connectSession is called, these refs hold the per-session languages.
   const sourceLangRef = useRef(settings.translation.sourceLanguage)
-  sourceLangRef.current = settings.translation.sourceLanguage
   const targetLangRef = useRef(settings.translation.targetLanguage)
-  targetLangRef.current = settings.translation.targetLanguage
+  const sessionLangsOverriddenRef = useRef(false)
+  if (!sessionLangsOverriddenRef.current) {
+    sourceLangRef.current = settings.translation.sourceLanguage
+    targetLangRef.current = settings.translation.targetLanguage
+  }
 
   // Schedule a Chat API fallback translation for an entry
   const scheduleFallback = useCallback(
@@ -114,7 +120,7 @@ export function useMeeting(sessionId: MeetingSessionId) {
             const current = latest.sessions[sessionId].entries.find((e) => e.id === entryId)
             if (current && !current.translatedText) {
               finalizeTranslation(sessionId, translatedText, entryId)
-              api.meeting.updateLastEntry({ translatedText, entryId })
+              api.meeting.updateLastEntry({ translatedText, entryId, sessionId })
             }
           }
         } catch (err) {
@@ -137,7 +143,7 @@ export function useMeeting(sessionId: MeetingSessionId) {
 
         // Auto-reconnect when connection drops during active recording
         if (state === 'disconnected' && !intentionalDisconnectRef.current && !reconnectingRef.current) {
-          const meeting = useMeetingStore.getState().currentMeeting
+          const meeting = useMeetingStore.getState().currentMeetings[sessionId]
           if (meeting && meeting.status === 'recording') {
             reconnectingRef.current = true
             console.log(`[useMeeting:${sessionId}] Connection dropped during recording, auto-reconnecting...`)
@@ -193,7 +199,7 @@ export function useMeeting(sessionId: MeetingSessionId) {
           source: sessionId as 'meeting' | 'interpretation',
         }
         addEntry(sessionId, entry)
-        api.meeting.addEntry(entry)
+        api.meeting.addEntry(entry, sessionId)
 
         // Schedule Chat API fallback in case Realtime doesn't translate this entry
         scheduleFallback(entryId, trimmed)
@@ -215,7 +221,7 @@ export function useMeeting(sessionId: MeetingSessionId) {
         cancelFallbackTimer(entryId)
 
         finalizeTranslation(sessionId, text, entryId)
-        api.meeting.updateLastEntry({ translatedText: text, entryId })
+        api.meeting.updateLastEntry({ translatedText: text, entryId, sessionId })
       })
     )
 
@@ -246,6 +252,7 @@ export function useMeeting(sessionId: MeetingSessionId) {
     // Update refs so fallback callbacks use the correct languages
     sourceLangRef.current = options.sourceLanguage
     targetLangRef.current = options.targetLanguage
+    sessionLangsOverriddenRef.current = true
 
     clearEntries(sessionId)
     intentionalDisconnectRef.current = false
@@ -276,9 +283,10 @@ export function useMeeting(sessionId: MeetingSessionId) {
       console.warn(`[${sessionId}] disconnect error (ignored):`, e)
     }
     setSessionState(sessionId, 'disconnected')
+    sessionLangsOverriddenRef.current = false
   }, [sessionId, setSessionState])
 
-  // Shared meeting lifecycle (only one instance should call these)
+  // Per-session meeting lifecycle
   const startMeeting = useCallback(async (options?: {
     sourceLanguage?: string
     targetLanguage?: string
@@ -291,49 +299,52 @@ export function useMeeting(sessionId: MeetingSessionId) {
     const meeting = await api.meeting.create({
       sourceLanguage: srcLang,
       targetLanguage: tgtLang,
-      audioSource: settings.audio.inputDeviceId
+      audioSource: settings.audio.inputDeviceId,
+      sessionId,
     }) as MeetingRecord
 
-    setCurrentMeeting(meeting)
     startTimeRef.current = Date.now()
-  }, [settings, setCurrentMeeting])
+    setCurrentMeetingForSession(sessionId, meeting)
+  }, [settings, sessionId, setCurrentMeetingForSession])
 
   const stopMeeting = useCallback(async () => {
-    const meeting = useMeetingStore.getState().currentMeeting
+    const meeting = useMeetingStore.getState().currentMeetings[sessionId]
     if (meeting) {
       try {
-        await api.meeting.stop(meeting.id)
+        await api.meeting.stop(meeting.id, sessionId)
       } catch (e) {
-        console.error('Failed to stop meeting:', e)
+        console.error(`Failed to stop meeting (${sessionId}):`, e)
       }
     }
-    setCurrentMeeting(null)
-  }, [setCurrentMeeting])
+    setCurrentMeetingForSession(sessionId, null)
+  }, [sessionId, setCurrentMeetingForSession])
 
   const pauseMeeting = useCallback(async () => {
-    if (currentMeeting) {
+    const meeting = useMeetingStore.getState().currentMeetings[sessionId]
+    if (meeting) {
       pauseTimeRef.current = Date.now()
-      await api.meeting.pause(currentMeeting.id)
-      setCurrentMeeting({ ...currentMeeting, status: 'paused' })
+      await api.meeting.pause(meeting.id, sessionId)
+      setCurrentMeetingForSession(sessionId, { ...meeting, status: 'paused' })
     }
-  }, [currentMeeting, setCurrentMeeting])
+  }, [sessionId, setCurrentMeetingForSession])
 
   const resumeMeeting = useCallback(async () => {
-    if (currentMeeting) {
+    const meeting = useMeetingStore.getState().currentMeetings[sessionId]
+    if (meeting) {
       if (pauseTimeRef.current > 0) {
         accumulatedPauseRef.current += Date.now() - pauseTimeRef.current
         pauseTimeRef.current = 0
       }
-      await api.meeting.resume(currentMeeting.id)
-      setCurrentMeeting({ ...currentMeeting, status: 'recording' })
+      await api.meeting.resume(meeting.id, sessionId)
+      setCurrentMeetingForSession(sessionId, { ...meeting, status: 'recording' })
     }
-  }, [currentMeeting, setCurrentMeeting])
+  }, [sessionId, setCurrentMeetingForSession])
 
   return {
     // Shared meeting state
     currentMeeting,
     duration,
-    isRecording: !!currentMeeting,
+    isRecording: !!currentMeetings.meeting || !!currentMeetings.interpretation,
     isPaused: currentMeeting?.status === 'paused',
     // Per-session state
     sessionState: session.sessionState,

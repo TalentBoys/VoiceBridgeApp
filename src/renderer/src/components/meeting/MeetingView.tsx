@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { AlertCircle, Volume2, VolumeX, Bot, MessageSquareText, ShieldOff, Headphones, Mic, Monitor, ToggleLeft, ToggleRight, Bug } from 'lucide-react'
+import { AlertCircle, Volume2, VolumeX, Bot, MessageSquareText, ShieldOff, Headphones, Mic, Monitor, ToggleLeft, ToggleRight, Bug, HelpCircle, ExternalLink, X, RefreshCw } from 'lucide-react'
 import { useMeeting } from '../../hooks/useMeeting'
 import { useAudioCapture } from '../../hooks/useAudioCapture'
 import { useAudioPlayback } from '../../hooks/useAudioPlayback'
@@ -16,7 +16,7 @@ import { useToast } from '../ui/toast'
 
 export function MeetingView() {
   const { settings, updateSettings } = useSettingsStore()
-  const { devices, outputDevices, virtualOutputDevices } = useAudioDevices()
+  const { devices, outputDevices, virtualOutputDevices, refresh: refreshDevices } = useAudioDevices()
   const { t } = useTranslation()
 
   // Two independent sessions
@@ -69,7 +69,7 @@ export function MeetingView() {
 
   // Shared controls
   const [noiseGate, setNoiseGate] = useState(settings.audio.noiseGateThreshold)
-  const [forceFallback, setForceFallback] = useState(false)
+  const [forceFallback, setForceFallback] = useState(settings.translation.translationMethod === 'flash')
 
   // TTS state for interpretation mode
   const [enableTTS, setEnableTTS] = useState(true)
@@ -81,6 +81,8 @@ export function MeetingView() {
 
   // Debug log panel
   const [showDebug, setShowDebug] = useState(false)
+  const [showModeGuide, setShowModeGuide] = useState(false)
+  const modeGuideRef = useRef<HTMLDivElement>(null)
   const debugLogsRef = useRef<Array<{ time: string; msg: string }>>([])
   const [debugLogs, setDebugLogs] = useState<Array<{ time: string; msg: string }>>([])
   const debugLog = useCallback((msg: string) => {
@@ -96,6 +98,18 @@ export function MeetingView() {
       debugPanelRef.current.scrollTop = debugPanelRef.current.scrollHeight
     }
   }, [debugLogs])
+
+  // Close mode guide popover on outside click
+  useEffect(() => {
+    if (!showModeGuide) return
+    const handler = (e: MouseEvent) => {
+      if (modeGuideRef.current && !modeGuideRef.current.contains(e.target as Node)) {
+        setShowModeGuide(false)
+      }
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [showModeGuide])
 
   // TTS queue for interpretation mode
   const ttsSentRef = useRef<Set<string>>(new Set())
@@ -205,9 +219,9 @@ export function MeetingView() {
   const playChunkAsyncRef = useRef(playChunkAsync)
   playChunkAsyncRef.current = playChunkAsync
 
-  // Route TTS output to interpretation output device
+  // Route TTS output exclusively to interpretation output device
   useEffect(() => {
-    setMirrorDevice(interpOutputDeviceId)
+    setMirrorDevice(interpOutputDeviceId, true)
   }, [interpOutputDeviceId, setMirrorDevice])
 
   // No need to listen for Realtime API audio deltas on interpretation session —
@@ -281,12 +295,17 @@ export function MeetingView() {
   const translatingEntryId = meetingSession.translatingEntryId || interpSession.translatingEntryId
   const showBothModes = meetingModeEnabled && interpModeEnabled
 
-  // Duration timer
+  // Duration timer — pick the earliest non-zero startTime across active sessions
   useEffect(() => {
     if (!isRecording || isPaused) return
     const timer = setInterval(() => {
-      const elapsed = Date.now() - meetingSession.startTimeRef.current - meetingSession.accumulatedPauseRef.current
-      useMeetingStore.getState().setDuration(elapsed)
+      const mStart = meetingSession.startTimeRef.current
+      const iStart = interpSession.startTimeRef.current
+      const startTime = mStart && iStart ? Math.min(mStart, iStart) : mStart || iStart
+      if (!startTime) return
+      const pause = mStart ? meetingSession.accumulatedPauseRef.current : interpSession.accumulatedPauseRef.current
+      const elapsed = Date.now() - startTime - pause
+      useMeetingStore.getState().setDuration(Math.max(0, elapsed))
     }, 1000)
     return () => clearInterval(timer)
   }, [isRecording, isPaused])
@@ -297,6 +316,10 @@ export function MeetingView() {
     setMeetingModeEnabled(newValue)
     if (isRecording) {
       if (newValue) {
+        await meetingSession.startMeeting({
+          sourceLanguage: meetingSourceLang,
+          targetLanguage: meetingTargetLang,
+        })
         await meetingSession.connectSession({
           sourceLanguage: meetingSourceLang,
           targetLanguage: meetingTargetLang,
@@ -304,6 +327,7 @@ export function MeetingView() {
         })
       } else {
         await meetingSession.disconnectSession()
+        await meetingSession.stopMeeting()
       }
     }
   }, [meetingModeEnabled, isRecording, meetingSession, meetingSourceLang, meetingTargetLang])
@@ -313,6 +337,10 @@ export function MeetingView() {
     setInterpModeEnabled(newValue)
     if (isRecording) {
       if (newValue) {
+        await interpSession.startMeeting({
+          sourceLanguage: interpSourceLang,
+          targetLanguage: interpTargetLang,
+        })
         // Always connect with enableTTS=false — TTS is handled by the custom
         // synthesize queue (api.tts.synthesize), not the Realtime API inline audio.
         await interpSession.connectSession({
@@ -326,6 +354,7 @@ export function MeetingView() {
         ttsDrainingRef.current = false
         stopPlayback()
         await interpSession.disconnectSession()
+        await interpSession.stopMeeting()
       }
     }
   }, [interpModeEnabled, isRecording, interpSession, interpSourceLang, interpTargetLang, stopPlayback])
@@ -364,6 +393,105 @@ export function MeetingView() {
 
       {/* Mode Cards */}
       <div className="px-4 py-3 space-y-2 border-b border-border">
+        {/* Mode guide + refresh devices */}
+        <div className="flex items-center gap-3">
+          <div className="relative inline-block" ref={modeGuideRef}>
+            <button
+              onClick={() => setShowModeGuide(!showModeGuide)}
+              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+            >
+              <HelpCircle size={14} />
+              <span>{t('meeting.modeGuide.trigger')}</span>
+            </button>
+
+          {showModeGuide && (
+            <div className="absolute left-0 top-full mt-1 z-50 w-[420px] max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-card text-card-foreground shadow-lg">
+              <div className="flex items-center justify-between px-4 pt-3 pb-2">
+                <h3 className="text-sm font-semibold">{t('meeting.modeGuide.title')}</h3>
+                <button onClick={() => setShowModeGuide(false)} className="p-0.5 rounded hover:bg-muted text-muted-foreground">
+                  <X size={14} />
+                </button>
+              </div>
+              <div className="px-4 pb-4 space-y-3 text-xs">
+                {/* Meeting Mode explanation */}
+                <div className="rounded-md border border-blue-500/20 bg-blue-500/5 p-2.5 space-y-1">
+                  <div className="flex items-center gap-1.5 font-medium text-blue-600 dark:text-blue-400">
+                    <Monitor size={13} />
+                    {t('meeting.meetingMode')}
+                  </div>
+                  <p className="text-muted-foreground">{t('meeting.modeGuide.meetingDesc')}</p>
+                </div>
+
+                {/* Interpretation Mode explanation */}
+                <div className="rounded-md border border-green-500/20 bg-green-500/5 p-2.5 space-y-1">
+                  <div className="flex items-center gap-1.5 font-medium text-green-600 dark:text-green-400">
+                    <Mic size={13} />
+                    {t('meeting.interpretationMode')}
+                  </div>
+                  <p className="text-muted-foreground">{t('meeting.modeGuide.interpDesc')}</p>
+                </div>
+
+                {/* System Audio Setup Guide */}
+                <div className="border-t border-border pt-3 space-y-2">
+                  <p className="font-medium text-foreground">{t('settings.audio.systemAudioGuide.title')}</p>
+                  <p className="text-muted-foreground">{t('settings.audio.systemAudioGuide.intro')}</p>
+
+                  <div className="space-y-1">
+                    <p className="font-medium text-foreground">{t('settings.audio.systemAudioGuide.step1Title')}</p>
+                    <p className="text-muted-foreground">{t('settings.audio.systemAudioGuide.step1Desc')}</p>
+                    <a
+                      href={t('settings.audio.systemAudioGuide.step1Link')}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-blue-500 hover:text-blue-600 hover:underline"
+                    >
+                      existential.audio/blackhole <ExternalLink size={10} />
+                    </a>
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="font-medium text-foreground">{t('settings.audio.systemAudioGuide.step2Title')}</p>
+                    <ol className="list-decimal list-inside space-y-0.5 text-muted-foreground">
+                      <li>{t('settings.audio.systemAudioGuide.step2Desc1')}</li>
+                      <li>{t('settings.audio.systemAudioGuide.step2Desc2')}</li>
+                      <li>{t('settings.audio.systemAudioGuide.step2Desc3')}</li>
+                      <li>{t('settings.audio.systemAudioGuide.step2Desc4')}</li>
+                    </ol>
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="font-medium text-foreground">{t('settings.audio.systemAudioGuide.step3Title')}</p>
+                    <ol className="list-decimal list-inside space-y-0.5 text-muted-foreground">
+                      <li>{t('settings.audio.systemAudioGuide.step3Desc1')}</li>
+                      <li>{t('settings.audio.systemAudioGuide.step3Desc2')}</li>
+                      <li>{t('settings.audio.systemAudioGuide.step3Desc3')}</li>
+                    </ol>
+                  </div>
+
+                  <div className="space-y-1">
+                    <p className="font-medium text-foreground">{t('settings.audio.systemAudioGuide.step4Title')}</p>
+                    <p className="text-muted-foreground">{t('settings.audio.systemAudioGuide.step4Desc')}</p>
+                  </div>
+
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 rounded px-2 py-1.5">
+                    {t('settings.audio.systemAudioGuide.note')}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+          <button
+            onClick={refreshDevices}
+            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground transition-colors"
+            title={t('meeting.refreshDevices')}
+          >
+            <RefreshCw size={13} />
+            <span>{t('meeting.refreshDevices')}</span>
+          </button>
+        </div>
+
         {/* Meeting Mode Card */}
         <div className={cn(
           'rounded-lg border p-3 transition-colors',
@@ -453,6 +581,9 @@ export function MeetingView() {
             <div className="flex items-center gap-2">
               <Mic size={16} className={interpModeEnabled ? 'text-green-500' : 'text-muted-foreground'} />
               <span className="text-sm font-medium">{t('meeting.interpretationMode')}</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full font-medium bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20" title={t('meeting.experimentalTooltip')}>
+                {t('meeting.experimentalTag')}
+              </span>
               <span className="text-[10px] text-muted-foreground">{t('meeting.interpretationModeDesc')}</span>
             </div>
             <button
@@ -693,13 +824,22 @@ export function MeetingView() {
           ttsDrainingRef.current = false
           ttsGenerationRef.current++
 
-          // Create meeting record
-          debugLogRef.current(`Creating meeting record...`)
-          await meetingSession.startMeeting({
-            sourceLanguage: meetingSourceLang,
-            targetLanguage: meetingTargetLang,
-          })
-          debugLogRef.current(`Meeting created, connecting sessions...`)
+          // Create meeting records for each enabled mode
+          if (meetingModeEnabled) {
+            debugLogRef.current(`Creating meeting record...`)
+            await meetingSession.startMeeting({
+              sourceLanguage: meetingSourceLang,
+              targetLanguage: meetingTargetLang,
+            })
+          }
+          if (interpModeEnabled && ttsConfigured) {
+            debugLogRef.current(`Creating interpretation record...`)
+            await interpSession.startMeeting({
+              sourceLanguage: interpSourceLang,
+              targetLanguage: interpTargetLang,
+            })
+          }
+          debugLogRef.current(`Records created, connecting sessions...`)
 
           // Connect enabled sessions
           if (meetingModeEnabled) {
@@ -748,14 +888,22 @@ export function MeetingView() {
           } catch (e) {
             console.warn('Error during session disconnect:', e)
           } finally {
+            // Stop both meetings (each is a no-op if no meeting exists for that session)
             await meetingSession.stopMeeting()
+            await interpSession.stopMeeting()
             clearEntries()
             setIsEnding(false)
             showToast(t('meeting.savedToArchive'))
           }
         }}
-        onPause={meetingSession.pauseMeeting}
-        onResume={meetingSession.resumeMeeting}
+        onPause={async () => {
+          await meetingSession.pauseMeeting()
+          await interpSession.pauseMeeting()
+        }}
+        onResume={async () => {
+          await meetingSession.resumeMeeting()
+          await interpSession.resumeMeeting()
+        }}
       />
       {ToastContainer}
     </div>

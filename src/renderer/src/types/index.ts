@@ -59,6 +59,7 @@ export interface AppSettings {
   translation: {
     sourceLanguage: string
     targetLanguage: string
+    translationMethod: 'flash' | 'realtime'
     realtimePrompt: string
     fallbackPrompt: string
   }
