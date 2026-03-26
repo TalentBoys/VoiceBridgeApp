@@ -120,3 +120,22 @@
 .dialog-content {
   animation: dialog-zoom-in 0.15s ease-out;
 }
+
+/* Toast animations */
+@keyframes toast-slide-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes toast-fade-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(12px); }
+}
+
+.toast-slide-up {
+  animation: toast-slide-up 0.25s ease-out;
+}
+
+.toast-fade-out {
+  animation: toast-fade-out 0.3s ease-in forwards;
+}

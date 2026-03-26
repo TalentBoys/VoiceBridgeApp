@@ -2,7 +2,7 @@ import { useEffect, useState, useRef, useCallback } from 'react'
 import { useArchiveStore } from '../../stores/archiveStore'
 import {
   Search, Trash2, FileText, Clock, Loader2, GripHorizontal,
-  CheckSquare, Square, Pencil, X, Users, Play, Pause, Volume2
+  CheckSquare, Square, Pencil, X, Users, Play, Pause, Volume2, Download
 } from 'lucide-react'
 import { formatDateTime, formatDuration } from '../../lib/utils'
 import { cn } from '../../lib/utils'
@@ -10,6 +10,7 @@ import type { MeetingRecord } from '../../types'
 import { api } from '../../lib/tauri-bridge'
 import { useTranslation } from '../../i18n'
 import { convertFileSrc } from '@tauri-apps/api/core'
+import { save } from '@tauri-apps/plugin-dialog'
 
 // Color palette for speaker badges (same as TranscriptPanel)
 const SPEAKER_COLORS = [
@@ -246,6 +247,60 @@ export function ArchiveView() {
     setSpeakerNameValue('')
   }
 
+  // --- Export helpers ---
+  const buildTranscriptText = useCallback((mode: 'original' | 'translation' | 'bilingual') => {
+    if (!selectedMeeting) return ''
+    return selectedMeeting.entries
+      .map((entry) => {
+        const ts = formatTimestamp(entry.timestamp)
+        const speaker = entry.speakerLabel
+          ? formatSpeakerLabel(entry.speakerLabel, selectedMeeting.speakerMap)
+          : ''
+        const prefix = speaker ? `[${ts}] ${speaker}` : `[${ts}]`
+        if (mode === 'original') return `${prefix}\n${entry.originalText}`
+        if (mode === 'translation') return `${prefix}\n${entry.translatedText || ''}`
+        const lines = [`${prefix}`, entry.originalText]
+        if (entry.translatedText) lines.push(entry.translatedText)
+        return lines.join('\n')
+      })
+      .join('\n\n')
+  }, [selectedMeeting])
+
+  const handleExportText = useCallback(async (mode: 'original' | 'translation' | 'bilingual') => {
+    if (!selectedMeeting) return
+    const suffixMap = { original: 'original', translation: 'translation', bilingual: 'bilingual' }
+    const defaultName = `${selectedMeeting.title}-${suffixMap[mode]}.txt`
+    const path = await save({
+      filters: [{ name: 'Text', extensions: ['txt'] }],
+      defaultPath: defaultName,
+    })
+    if (path) {
+      try {
+        const content = buildTranscriptText(mode)
+        await api.learning.saveFile(path, content)
+      } catch (err) {
+        console.error('Failed to save text file:', err)
+      }
+    }
+  }, [selectedMeeting, buildTranscriptText])
+
+  const handleExportAudio = useCallback(async () => {
+    if (!selectedMeeting?.audioFilePath) return
+    const ext = selectedMeeting.audioFilePath.split('.').pop() || 'wav'
+    const defaultName = `${selectedMeeting.title}.${ext}`
+    const path = await save({
+      filters: [{ name: 'Audio', extensions: [ext] }],
+      defaultPath: defaultName,
+    })
+    if (path) {
+      try {
+        await api.meeting.copyAudio(selectedMeeting.audioFilePath, path)
+      } catch (err) {
+        console.error('Failed to copy audio file:', err)
+      }
+    }
+  }, [selectedMeeting])
+
   return (
     <div className="h-full flex">
       {/* Meeting list */}
@@ -458,6 +513,40 @@ export function ArchiveView() {
                 <AudioPlayer filePath={selectedMeeting.audioFilePath} />
               </div>
             )}
+
+            {/* Export toolbar */}
+            <div className="px-6 py-2.5 border-b border-border flex items-center gap-2 flex-wrap bg-muted/20">
+              <span className="text-xs text-muted-foreground mr-1">{t('archive.export.title')}:</span>
+              {selectedMeeting.audioFilePath && (
+                <button
+                  onClick={handleExportAudio}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border text-xs hover:bg-muted transition-colors"
+                >
+                  <Download size={12} /> {t('archive.export.audio')}
+                </button>
+              )}
+              <button
+                onClick={() => handleExportText('original')}
+                disabled={selectedMeeting.entries.length === 0}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border text-xs hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Download size={12} /> {t('archive.export.original')}
+              </button>
+              <button
+                onClick={() => handleExportText('translation')}
+                disabled={selectedMeeting.entries.length === 0}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border text-xs hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Download size={12} /> {t('archive.export.translation')}
+              </button>
+              <button
+                onClick={() => handleExportText('bilingual')}
+                disabled={selectedMeeting.entries.length === 0}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-border text-xs hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Download size={12} /> {t('archive.export.bilingual')}
+              </button>
+            </div>
 
             {/* Transcript */}
             <div className="flex-1 overflow-y-auto p-6 space-y-4">

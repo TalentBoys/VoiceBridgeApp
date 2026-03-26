@@ -191,6 +191,9 @@ export const api = {
         console.error('[bridge] updateLastEntry error:', e)
       )
     },
+
+    copyAudio: (source: string, destination: string) =>
+      invoke<void>('meeting_copy_audio', { source, destination }),
   },
 
   tts: {

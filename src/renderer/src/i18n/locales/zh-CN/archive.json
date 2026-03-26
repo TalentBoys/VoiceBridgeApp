@@ -34,6 +34,15 @@
   "batchManage": "批量管理",
   "batchModeHint": "批量管理模式 — 在左侧选择会议",
   "rename": "重命名",
+  "export": {
+    "title": "导出",
+    "audio": "下载录音",
+    "original": "下载原文",
+    "translation": "下载翻译",
+    "bilingual": "下载双语",
+    "noAudio": "无录音文件",
+    "saveFailed": "保存失败"
+  },
   "audio": {
     "play": "播放录音",
     "pause": "暂停播放"

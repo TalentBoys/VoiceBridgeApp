@@ -34,6 +34,15 @@
   "batchManage": "一括管理",
   "batchModeHint": "一括管理モード — 左側で会議を選択",
   "rename": "名前変更",
+  "export": {
+    "title": "エクスポート",
+    "audio": "録音をダウンロード",
+    "original": "原文をダウンロード",
+    "translation": "翻訳をダウンロード",
+    "bilingual": "二言語をダウンロード",
+    "noAudio": "録音ファイルがありません",
+    "saveFailed": "保存に失敗しました"
+  },
   "audio": {
     "play": "録音を再生",
     "pause": "再生を一時停止"

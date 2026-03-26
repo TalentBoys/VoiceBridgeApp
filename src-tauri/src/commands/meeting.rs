@@ -187,3 +187,14 @@ pub fn meeting_update_speaker_map(
     log::info!("Speaker map updated for meeting: {}", id);
     Ok(())
 }
+
+#[tauri::command]
+pub async fn meeting_copy_audio(
+    source: String,
+    destination: String,
+) -> Result<(), String> {
+    tokio::fs::copy(&source, &destination)
+        .await
+        .map_err(|e| format!("Failed to copy audio file: {}", e))?;
+    Ok(())
+}

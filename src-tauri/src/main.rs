@@ -53,6 +53,7 @@ fn main() {
             commands::meeting::meeting_add_entry,
             commands::meeting::meeting_update_last_entry,
             commands::meeting::meeting_update_speaker_map,
+            commands::meeting::meeting_copy_audio,
             // Realtime
             commands::realtime::realtime_connect,
             commands::realtime::realtime_disconnect,

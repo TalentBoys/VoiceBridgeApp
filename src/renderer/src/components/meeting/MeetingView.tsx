@@ -12,6 +12,7 @@ import { cn } from '../../lib/utils'
 import { SUPPORTED_LANGUAGES } from '../../lib/constants'
 import { api } from '../../lib/tauri-bridge'
 import { useTranslation } from '../../i18n'
+import { useToast } from '../ui/toast'
 
 export function MeetingView() {
   const { settings, updateSettings } = useSettingsStore()
@@ -348,6 +349,8 @@ export function MeetingView() {
   const duration = useMeetingStore((s) => s.duration)
   const isEnding = useMeetingStore((s) => s.isEnding)
   const setIsEnding = useMeetingStore((s) => s.setIsEnding)
+  const clearEntries = useMeetingStore((s) => s.clearEntries)
+  const { showToast, ToastContainer } = useToast()
 
   return (
     <div className="h-full flex flex-col">
@@ -746,12 +749,15 @@ export function MeetingView() {
             console.warn('Error during session disconnect:', e)
           } finally {
             await meetingSession.stopMeeting()
+            clearEntries()
             setIsEnding(false)
+            showToast(t('meeting.savedToArchive'))
           }
         }}
         onPause={meetingSession.pauseMeeting}
         onResume={meetingSession.resumeMeeting}
       />
+      {ToastContainer}
     </div>
   )
 }

@@ -56,5 +56,6 @@
     "title": "End Meeting",
     "description": "Are you sure you want to end the current meeting? The meeting record will be saved.",
     "confirm": "End Meeting"
-  }
+  },
+  "savedToArchive": "Meeting saved to archive"
 }

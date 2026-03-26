@@ -34,6 +34,15 @@
   "batchManage": "Batch Manage",
   "batchModeHint": "Batch mode — select meetings on the left",
   "rename": "Rename",
+  "export": {
+    "title": "Export",
+    "audio": "Download Audio",
+    "original": "Download Original",
+    "translation": "Download Translation",
+    "bilingual": "Download Bilingual",
+    "noAudio": "No audio recording",
+    "saveFailed": "Failed to save"
+  },
   "audio": {
     "play": "Play recording",
     "pause": "Pause playback"

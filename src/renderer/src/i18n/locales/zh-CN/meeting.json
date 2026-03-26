@@ -56,5 +56,6 @@
     "title": "结束会议",
     "description": "确定要结束当前会议吗？会议记录将被保存。",
     "confirm": "结束会议"
-  }
+  },
+  "savedToArchive": "会议记录已保存到归档"
 }
