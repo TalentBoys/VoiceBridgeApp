@@ -800,12 +800,36 @@ export function MeetingView() {
       )}
 
       {/* Transcript */}
-      <TranscriptPanel
-        entries={allEntries}
-        currentTranslation={currentTranslation}
-        translatingEntryId={translatingEntryId}
-        showSourceTag={showBothModes}
-      />
+      {showBothModes ? (
+        <div className="flex-1 flex gap-0 min-h-0 border rounded-lg overflow-hidden">
+          {/* Meeting panel */}
+          <div className="flex-1 flex flex-col min-w-0 border-r">
+            <TranscriptPanel
+              entries={meetingEntries}
+              currentTranslation={meetingSession.currentTranslation}
+              translatingEntryId={meetingSession.translatingEntryId}
+              title={t('meeting.transcript.meetingPanel')}
+              colorAccent="blue"
+            />
+          </div>
+          {/* Interpretation panel */}
+          <div className="flex-1 flex flex-col min-w-0">
+            <TranscriptPanel
+              entries={interpEntries2}
+              currentTranslation={interpSession.currentTranslation}
+              translatingEntryId={interpSession.translatingEntryId}
+              title={t('meeting.transcript.interpPanel')}
+              colorAccent="green"
+            />
+          </div>
+        </div>
+      ) : (
+        <TranscriptPanel
+          entries={allEntries}
+          currentTranslation={currentTranslation}
+          translatingEntryId={translatingEntryId}
+        />
+      )}
 
       {/* Controls */}
       <MeetingControls

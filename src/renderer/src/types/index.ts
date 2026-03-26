@@ -74,6 +74,8 @@ export interface AppSettings {
     fallbackApiKey: string
     ttsUrl: string
     ttsApiKey: string
+    summaryUrl: string
+    summaryApiKey: string
   }
   meeting: {
     autoSave: boolean

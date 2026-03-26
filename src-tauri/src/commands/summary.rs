@@ -10,19 +10,28 @@ pub async fn summary_generate(
     meeting_state: State<'_, MeetingStoreState>,
     settings_state: State<'_, SettingsState>,
 ) -> Result<MeetingSummary, String> {
-    let (fallback_url, api_key) = {
+    let (summary_url, api_key) = {
         let s = settings_state.inner.lock().map_err(|e| e.to_string())?;
-        let key = if s.api.fallback_api_key.is_empty() {
-            s.api.api_key.clone()
+        let url = if s.api.summary_url.is_empty() {
+            s.api.fallback_url.clone()
         } else {
-            s.api.fallback_api_key.clone()
+            s.api.summary_url.clone()
         };
-        (s.api.fallback_url.clone(), key)
+        let key = if s.api.summary_api_key.is_empty() {
+            if s.api.fallback_api_key.is_empty() {
+                s.api.api_key.clone()
+            } else {
+                s.api.fallback_api_key.clone()
+            }
+        } else {
+            s.api.summary_api_key.clone()
+        };
+        (url, key)
     };
     let summary_model = model.unwrap_or_else(|| {
         settings_state.inner.lock()
             .map(|s| s.providers.summary.clone())
-            .unwrap_or_else(|_| "claude-sonnet-4-6".to_string())
+            .unwrap_or_else(|_| "anthropic--claude-4.6-opus".to_string())
     });
 
     let meeting = meeting_state.load(&meeting_id)?
@@ -54,7 +63,7 @@ pub async fn summary_generate(
         .collect::<Vec<_>>()
         .join("\n\n");
 
-    let parsed = api_client::generate_summary(&fallback_url, &api_key, &transcript_text, &summary_model).await?;
+    let parsed = api_client::generate_summary(&summary_url, &api_key, &transcript_text, &summary_model).await?;
 
     let summary = MeetingSummary {
         provider: summary_model,

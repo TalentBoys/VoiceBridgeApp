@@ -59,7 +59,9 @@
     "waiting": "等待语音输入...",
     "startPrompt": "开始会议以查看实时转录",
     "original": "原文",
-    "translation": "翻译"
+    "translation": "翻译",
+    "meetingPanel": "会议转写",
+    "interpPanel": "同声传译"
   },
   "stopDialog": {
     "title": "结束会议",

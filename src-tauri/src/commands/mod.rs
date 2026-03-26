@@ -1,3 +1,4 @@
+pub mod api_test;
 pub mod audio;
 pub mod audio_output;
 pub mod learning;

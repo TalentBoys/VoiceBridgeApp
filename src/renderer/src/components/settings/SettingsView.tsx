@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, FolderOpen, Mic, Play, Plus, RefreshCw, Square, RotateCcw } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, FolderOpen, Loader2, Mic, Play, Plus, RefreshCw, Square, RotateCcw, X } from 'lucide-react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useAudioDevices } from '../../hooks/useAudioDevices'
@@ -28,8 +28,6 @@ export function SettingsView() {
   const { t, setLocale } = useTranslation()
 
   // Toggle visibility of the API key field
-  const [showApiKey, setShowApiKey] = useState(false)
-  const [showFallbackApiKey, setShowFallbackApiKey] = useState(false)
   const [showTtsApiKey, setShowTtsApiKey] = useState(false)
   // Toggle visibility of the system audio setup guide
   const [showSystemAudioGuide, setShowSystemAudioGuide] = useState(false)
@@ -225,14 +223,6 @@ export function SettingsView() {
     )
   }
 
-  // Build the label for a translation model, appending recommended tag if applicable
-  function translationModelLabel(m: { label: string; recommended: boolean }) {
-    if (m.recommended) {
-      return `${m.label} ${t('common.recommended')}`
-    }
-    return m.label
-  }
-
   // Handle display language change, updating both settings and active locale
   function handleLanguageChange(value: string) {
     updateSettings({ language: value })
@@ -362,84 +352,84 @@ export function SettingsView() {
 
         {/* API Settings */}
         <Section title={t('settings.sections.api')}>
-          <Field label={t('settings.api.realtimeUrl')}>
-            <input
-              type="text"
-              value={settings.api.realtimeUrl}
-              onChange={(e) =>
-                updateSettings({ api: { ...settings.api, realtimeUrl: e.target.value } })
-              }
-              className="input-field"
-              placeholder={t('settings.api.realtimeUrlPlaceholder')}
-            />
-            <p className="text-xs text-muted-foreground mt-1">
-              {t('settings.api.realtimeUrlDesc')}
-            </p>
-          </Field>
-          <Field label={t('settings.api.fallbackUrl')}>
-            <input
-              type="text"
-              value={settings.api.fallbackUrl}
-              onChange={(e) =>
-                updateSettings({ api: { ...settings.api, fallbackUrl: e.target.value } })
-              }
-              className="input-field"
-              placeholder={t('settings.api.fallbackUrlPlaceholder')}
-            />
-            <p className="text-xs text-muted-foreground mt-1">
-              {t('settings.api.fallbackUrlDesc')}
-            </p>
-          </Field>
-          <Field label={t('settings.api.apiKey')}>
-            <div className="relative">
-              <input
-                type={showApiKey ? 'text' : 'password'}
-                value={settings.api.apiKey}
-                onChange={(e) =>
-                  updateSettings({ api: { ...settings.api, apiKey: e.target.value } })
-                }
-                className="input-field pr-10"
-                placeholder={t('settings.api.apiKeyPlaceholder')}
-              />
-              <button
-                type="button"
-                onClick={() => setShowApiKey(!showApiKey)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground transition-colors"
-                title={showApiKey ? t('settings.api.apiKeyHide') : t('settings.api.apiKeyShow')}
-              >
-                {showApiKey && <EyeOff className="w-4 h-4" />}
-                {!showApiKey && <Eye className="w-4 h-4" />}
-              </button>
+          {/* Warning banners */}
+          {!settings.api.realtimeUrl && (
+            <div className="rounded-md border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
+              {t('settings.api.warningRealtimeMissing')}
             </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {t('settings.api.apiKeyDesc')}
-            </p>
-          </Field>
-          <Field label={t('settings.api.fallbackApiKey')}>
-            <div className="relative">
-              <input
-                type={showFallbackApiKey ? 'text' : 'password'}
-                value={settings.api.fallbackApiKey}
-                onChange={(e) =>
-                  updateSettings({ api: { ...settings.api, fallbackApiKey: e.target.value } })
-                }
-                className="input-field pr-10"
-                placeholder={t('settings.api.fallbackApiKeyPlaceholder')}
-              />
-              <button
-                type="button"
-                onClick={() => setShowFallbackApiKey(!showFallbackApiKey)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground transition-colors"
-                title={showFallbackApiKey ? t('settings.api.apiKeyHide') : t('settings.api.apiKeyShow')}
-              >
-                {showFallbackApiKey && <EyeOff className="w-4 h-4" />}
-                {!showFallbackApiKey && <Eye className="w-4 h-4" />}
-              </button>
+          )}
+          {!settings.api.fallbackUrl && (
+            <div className="rounded-md border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-700 dark:text-yellow-400">
+              {t('settings.api.warningFastTranslationMissing')}
             </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {t('settings.api.fallbackApiKeyDesc')}
-            </p>
-          </Field>
+          )}
+          {!settings.api.summaryUrl && (
+            <div className="rounded-md border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-700 dark:text-yellow-400">
+              {t('settings.api.warningSummaryMissing')}
+            </div>
+          )}
+
+          {/* 1. Realtime API */}
+          <ApiEndpointGroup
+            label={t('settings.api.realtimeUrl')}
+            desc={t('settings.api.realtimeUrlDesc')}
+            url={settings.api.realtimeUrl}
+            urlPlaceholder={t('settings.api.realtimeUrlPlaceholder')}
+            onUrlChange={(v) => updateSettings({ api: { ...settings.api, realtimeUrl: v } })}
+            apiKey={settings.api.apiKey}
+            apiKeyLabel={t('settings.api.apiKey')}
+            apiKeyDesc={t('settings.api.apiKeyDesc')}
+            apiKeyPlaceholder={t('settings.api.apiKeyPlaceholder')}
+            onApiKeyChange={(v) => updateSettings({ api: { ...settings.api, apiKey: v } })}
+            onTest={() => api.apiTest.realtime()}
+            t={t}
+          />
+
+          {/* 2. Fast Translation API */}
+          <ApiEndpointGroup
+            label={t('settings.api.fastTranslationUrl')}
+            desc={t('settings.api.fastTranslationUrlDesc')}
+            url={settings.api.fallbackUrl}
+            urlPlaceholder={t('settings.api.fastTranslationUrlPlaceholder')}
+            onUrlChange={(v) => updateSettings({ api: { ...settings.api, fallbackUrl: v } })}
+            apiKey={settings.api.fallbackApiKey}
+            apiKeyLabel={t('settings.api.fastTranslationApiKey')}
+            apiKeyDesc={t('settings.api.fastTranslationApiKeyDesc')}
+            apiKeyPlaceholder={t('settings.api.fastTranslationApiKeyPlaceholder')}
+            onApiKeyChange={(v) => updateSettings({ api: { ...settings.api, fallbackApiKey: v } })}
+            onTest={() => api.apiTest.fastTranslation()}
+            t={t}
+            modelConfig={{
+              label: t('settings.api.translationModel'),
+              value: settings.providers.translation,
+              onChange: (v) => updateSettings({ providers: { ...settings.providers, translation: v } }),
+              staticModels: TRANSLATION_MODELS,
+              recommendedId: 'gemini-2.5-flash-lite',
+            }}
+          />
+
+          {/* 3. Summary API */}
+          <ApiEndpointGroup
+            label={t('settings.api.summaryUrl')}
+            desc={t('settings.api.summaryUrlDesc')}
+            url={settings.api.summaryUrl}
+            urlPlaceholder={t('settings.api.summaryUrlPlaceholder')}
+            onUrlChange={(v) => updateSettings({ api: { ...settings.api, summaryUrl: v } })}
+            apiKey={settings.api.summaryApiKey}
+            apiKeyLabel={t('settings.api.summaryApiKey')}
+            apiKeyDesc={t('settings.api.summaryApiKeyDesc')}
+            apiKeyPlaceholder={t('settings.api.summaryApiKeyPlaceholder')}
+            onApiKeyChange={(v) => updateSettings({ api: { ...settings.api, summaryApiKey: v } })}
+            onTest={() => api.apiTest.summary()}
+            t={t}
+            modelConfig={{
+              label: t('settings.api.summaryModel'),
+              value: settings.providers.summary,
+              onChange: (v) => updateSettings({ providers: { ...settings.providers, summary: v } }),
+              staticModels: SUMMARY_MODELS,
+              recommendedId: 'anthropic--claude-4.6-opus',
+            }}
+          />
         </Section>
 
         {/* Translation Settings */}
@@ -496,26 +486,6 @@ export function SettingsView() {
             </select>
             <p className="text-xs text-muted-foreground mt-1">
               {t('settings.translation.translationMethodDesc')}
-            </p>
-          </Field>
-          <Field label={t('settings.translation.fallbackModel')}>
-            <select
-              value={settings.providers.translation}
-              onChange={(e) =>
-                updateSettings({
-                  providers: { ...settings.providers, translation: e.target.value }
-                })
-              }
-              className="input-field"
-            >
-              {TRANSLATION_MODELS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {translationModelLabel(m)}
-                </option>
-              ))}
-            </select>
-            <p className="text-xs text-muted-foreground mt-1">
-              {t('settings.translation.fallbackModelDesc')}
             </p>
           </Field>
           <Field label={t('settings.translation.realtimePrompt')}>
@@ -1069,25 +1039,6 @@ export function SettingsView() {
           </Field>
         </Section>
 
-        {/* Summary Settings */}
-        <Section title={t('settings.sections.summary')}>
-          <Field label={t('settings.summary.model')}>
-            <select
-              value={settings.providers.summary}
-              onChange={(e) =>
-                updateSettings({ providers: { ...settings.providers, summary: e.target.value } })
-              }
-              className="input-field"
-            >
-              {SUMMARY_MODELS.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </Section>
-
         {/* Recording Settings */}
         <Section title={t('settings.sections.recording')}>
           <Field label={t('settings.recording.enable')}>
@@ -1195,6 +1146,189 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     <div className="space-y-1.5">
       <label className="text-sm text-muted-foreground">{label}</label>
       {children}
+    </div>
+  )
+}
+
+function ApiEndpointGroup({
+  label,
+  desc,
+  url,
+  urlPlaceholder,
+  onUrlChange,
+  apiKey,
+  apiKeyLabel,
+  apiKeyDesc,
+  apiKeyPlaceholder,
+  onApiKeyChange,
+  onTest,
+  t,
+  modelConfig,
+}: {
+  label: string
+  desc: string
+  url: string
+  urlPlaceholder: string
+  onUrlChange: (v: string) => void
+  apiKey: string
+  apiKeyLabel: string
+  apiKeyDesc: string
+  apiKeyPlaceholder: string
+  onApiKeyChange: (v: string) => void
+  onTest: () => Promise<string>
+  t: (key: string) => string
+  modelConfig?: {
+    label: string
+    value: string
+    onChange: (v: string) => void
+    staticModels: Array<{ id: string; label: string }>
+    recommendedId?: string
+  }
+}) {
+  const [showKey, setShowKey] = useState(false)
+  const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle')
+  const [testError, setTestError] = useState('')
+  const [remoteModels, setRemoteModels] = useState<string[]>([])
+  const [loadingModels, setLoadingModels] = useState(false)
+
+  const handleTest = async () => {
+    setTestStatus('testing')
+    setTestError('')
+    try {
+      await onTest()
+      setTestStatus('success')
+      setTimeout(() => setTestStatus('idle'), 3000)
+    } catch (err: unknown) {
+      setTestStatus('error')
+      setTestError(err instanceof Error ? err.message : String(err))
+      setTimeout(() => setTestStatus('idle'), 5000)
+    }
+  }
+
+  const handleFetchModels = async () => {
+    if (!url) return
+    setLoadingModels(true)
+    try {
+      const models = await api.apiTest.listModels(url, apiKey)
+      setRemoteModels(models)
+    } catch {
+      setRemoteModels([])
+    } finally {
+      setLoadingModels(false)
+    }
+  }
+
+  // Merge static + remote models for the dropdown
+  const mergedModels = (() => {
+    if (!modelConfig) return []
+    const staticIds = new Set(modelConfig.staticModels.map((m) => m.id))
+    const items = modelConfig.staticModels.map((m) => ({
+      id: m.id,
+      label: m.id === modelConfig.recommendedId
+        ? `${m.label} (${t('common.recommended')})`
+        : m.label,
+    }))
+    for (const id of remoteModels) {
+      if (!staticIds.has(id)) {
+        items.push({ id, label: id })
+      }
+    }
+    // Ensure current value is in list
+    if (modelConfig.value && !items.some((m) => m.id === modelConfig.value)) {
+      items.push({ id: modelConfig.value, label: modelConfig.value })
+    }
+    return items
+  })()
+
+  return (
+    <div className="rounded-lg border border-border p-4 space-y-3">
+      <div className="flex items-center justify-between">
+        <label className="text-sm font-medium text-foreground">{label}</label>
+        <button
+          type="button"
+          onClick={handleTest}
+          disabled={!url || testStatus === 'testing'}
+          className={`px-3 py-1 text-xs font-medium rounded-md border transition-colors flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed ${
+            testStatus === 'success'
+              ? 'border-green-500/50 bg-green-500/10 text-green-600 dark:text-green-400'
+              : testStatus === 'error'
+                ? 'border-red-500/50 bg-red-500/10 text-red-600 dark:text-red-400'
+                : 'border-border hover:bg-accent'
+          }`}
+        >
+          {testStatus === 'testing' && <Loader2 className="w-3 h-3 animate-spin" />}
+          {testStatus === 'success' && <Check className="w-3 h-3" />}
+          {testStatus === 'error' && <X className="w-3 h-3" />}
+          {testStatus === 'idle' && t('settings.api.testButton')}
+          {testStatus === 'testing' && t('settings.api.testing')}
+          {testStatus === 'success' && t('settings.api.testSuccess')}
+          {testStatus === 'error' && t('settings.api.testFailed')}
+        </button>
+      </div>
+      <div>
+        <input
+          type="text"
+          value={url}
+          onChange={(e) => onUrlChange(e.target.value)}
+          className="input-field"
+          placeholder={urlPlaceholder}
+        />
+        <p className="text-xs text-muted-foreground mt-1">{desc}</p>
+      </div>
+      <div>
+        <label className="text-sm text-muted-foreground">{apiKeyLabel}</label>
+        <div className="relative mt-1">
+          <input
+            type={showKey ? 'text' : 'password'}
+            value={apiKey}
+            onChange={(e) => onApiKeyChange(e.target.value)}
+            className="input-field pr-10"
+            placeholder={apiKeyPlaceholder}
+          />
+          <button
+            type="button"
+            onClick={() => setShowKey(!showKey)}
+            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground transition-colors"
+            title={showKey ? t('settings.api.apiKeyHide') : t('settings.api.apiKeyShow')}
+          >
+            {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+          </button>
+        </div>
+        <p className="text-xs text-muted-foreground mt-1">{apiKeyDesc}</p>
+      </div>
+      {modelConfig && (
+        <div>
+          <div className="flex items-center gap-2">
+            <label className="text-sm text-muted-foreground">{modelConfig.label}</label>
+            <button
+              type="button"
+              onClick={handleFetchModels}
+              disabled={!url || loadingModels}
+              className="p-0.5 text-muted-foreground hover:text-foreground transition-colors disabled:opacity-40"
+              title={t('settings.api.fetchModels')}
+            >
+              <RefreshCw className={`w-3 h-3 ${loadingModels ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+          <select
+            value={modelConfig.value}
+            onChange={(e) => modelConfig.onChange(e.target.value)}
+            className="input-field mt-1"
+          >
+            {mergedModels.map((m) => (
+              <option key={m.id} value={m.id}>{m.label}</option>
+            ))}
+          </select>
+          {modelConfig.recommendedId && modelConfig.value !== modelConfig.recommendedId && (
+            <p className="text-xs text-yellow-600 dark:text-yellow-400 mt-1">
+              {t('settings.api.modelRecommendation')}: {modelConfig.staticModels.find(m => m.id === modelConfig.recommendedId)?.label || modelConfig.recommendedId}
+            </p>
+          )}
+        </div>
+      )}
+      {testStatus === 'error' && testError && (
+        <p className="text-xs text-red-500 dark:text-red-400 break-all">{testError}</p>
+      )}
     </div>
   )
 }

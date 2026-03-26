@@ -229,6 +229,14 @@ export const api = {
       invoke('summary_generate', { meetingId, model }),
   },
 
+  apiTest: {
+    realtime: () => invoke<string>('api_test_realtime'),
+    fastTranslation: () => invoke<string>('api_test_fast_translation'),
+    summary: () => invoke<string>('api_test_summary'),
+    listModels: (url: string, apiKey: string) =>
+      invoke<string[]>('api_list_models', { url, apiKey }),
+  },
+
   learning: {
     transcribe: (audioBase64: string, language?: string) =>
       invoke<string>('learning_transcribe', { audioBase64, language }),

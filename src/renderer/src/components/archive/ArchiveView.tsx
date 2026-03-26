@@ -56,6 +56,7 @@ export function ArchiveView() {
   } = useArchiveStore()
 
   const [generatingSummary, setGeneratingSummary] = useState(false)
+  const [summaryError, setSummaryError] = useState<string | null>(null)
   const [summaryLang, setSummaryLang] = useState<'zh' | 'en'>('zh')
 
   // Summary panel drag resize
@@ -145,11 +146,14 @@ export function ArchiveView() {
   const handleGenerateSummary = async () => {
     if (!selectedMeeting) return
     setGeneratingSummary(true)
+    setSummaryError(null)
     try {
       await api.summary.generate(selectedMeeting.id)
       await selectMeeting(selectedMeeting.id)
-    } catch (err) {
-      console.error('Failed to generate summary:', err)
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      console.error('Failed to generate summary:', msg)
+      setSummaryError(msg)
     } finally {
       setGeneratingSummary(false)
     }
@@ -684,6 +688,11 @@ export function ArchiveView() {
                     )}
                     {!generatingSummary && t('archive.summary.generate')}
                   </button>
+                  {summaryError && (
+                    <div className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400 break-all">
+                      {summaryError}
+                    </div>
+                  )}
                 </div>
               )}
             </div>

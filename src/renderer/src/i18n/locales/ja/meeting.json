@@ -59,7 +59,9 @@
     "waiting": "音声入力を待機中...",
     "startPrompt": "会議を開始してリアルタイム文字起こしを表示",
     "original": "原文",
-    "translation": "翻訳"
+    "translation": "翻訳",
+    "meetingPanel": "会議",
+    "interpPanel": "同時通訳"
   },
   "stopDialog": {
     "title": "会議を終了",

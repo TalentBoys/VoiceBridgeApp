@@ -23,6 +23,11 @@ fn is_gemini_endpoint(base_url: &str) -> bool {
     base_url.contains("/google/")
 }
 
+/// Detect whether the base URL points to an Anthropic-compatible endpoint.
+fn is_anthropic_endpoint(base_url: &str) -> bool {
+    base_url.contains("/anthropic/")
+}
+
 // ─── OpenAI Chat Completions structs ───
 
 #[derive(Debug, Serialize)]
@@ -58,6 +63,32 @@ struct ChatResponse {
 #[derive(Debug, Serialize)]
 struct GeminiPart {
     text: String,
+}
+
+// ─── Anthropic Messages API structs ───
+
+#[derive(Debug, Serialize)]
+struct AnthropicMessage {
+    role: String,
+    content: String,
+}
+
+#[derive(Debug, Serialize)]
+struct AnthropicRequest {
+    model: String,
+    max_tokens: u32,
+    system: String,
+    messages: Vec<AnthropicMessage>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AnthropicContentBlock {
+    text: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct AnthropicResponse {
+    content: Vec<AnthropicContentBlock>,
 }
 
 #[derive(Debug, Serialize)]
@@ -564,7 +595,7 @@ pub async fn tts_register_speaker(
     resp.json().await.map_err(|e| format!("Failed to parse register response: {}", e))
 }
 
-/// Generate meeting summary via Chat Completions API (OpenAI) or generateContent API (Gemini).
+/// Generate meeting summary via Chat Completions API (OpenAI), generateContent API (Gemini), or Messages API (Anthropic).
 pub async fn generate_summary(
     base_url: &str,
     api_key: &str,
@@ -589,7 +620,38 @@ Be thorough and professional. In the Chinese version, preserve all English techn
 
     let client = create_http_client(api_key)?;
 
-    let mut content = if is_gemini_endpoint(base_url) {
+    let mut content = if is_anthropic_endpoint(base_url) {
+        // ─── Anthropic Messages API format ───
+        let anthropic_req = AnthropicRequest {
+            model: model.to_string(),
+            max_tokens: 8192,
+            system: system_prompt.to_string(),
+            messages: vec![AnthropicMessage {
+                role: "user".to_string(),
+                content: transcript_text.to_string(),
+            }],
+        };
+
+        let url = format!("{}/messages", base_url.trim_end_matches('/'));
+        let resp = client
+            .post(&url)
+            .json(&anthropic_req)
+            .send()
+            .await
+            .map_err(|e| format!("Summary request failed: {}", e))?;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let body = resp.text().await.unwrap_or_default();
+            return Err(format!("Summary API error: {} - {}", status, body));
+        }
+
+        let anthropic_resp: AnthropicResponse = resp.json().await
+            .map_err(|e| format!("Failed to parse Anthropic summary response: {}", e))?;
+        anthropic_resp.content.first()
+            .map(|b| b.text.trim().to_string())
+            .unwrap_or_else(|| "{}".to_string())
+    } else if is_gemini_endpoint(base_url) {
         // ─── Gemini generateContent format ───
         let gemini_req = GeminiRequest {
             system_instruction: GeminiSystemInstruction {

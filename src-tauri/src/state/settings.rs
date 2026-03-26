@@ -76,6 +76,10 @@ fn default_translation_method() -> String {
     "flash".to_string()
 }
 
+fn default_summary_url() -> String {
+    "http://localhost:9988/anthropic/v1".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiSettings {
@@ -89,6 +93,10 @@ pub struct ApiSettings {
     pub tts_url: String,
     #[serde(default)]
     pub tts_api_key: String,
+    #[serde(default = "default_summary_url")]
+    pub summary_url: String,
+    #[serde(default)]
+    pub summary_api_key: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -136,7 +144,7 @@ impl Default for AppSettings {
                 fallback_prompt: String::new(),
             },
             providers: ProviderSettings {
-                summary: "claude-sonnet-4-6".to_string(),
+                summary: "anthropic--claude-4.6-opus".to_string(),
                 translation: "gemini-2.5-flash-lite".to_string(),
             },
             api: ApiSettings {
@@ -146,6 +154,8 @@ impl Default for AppSettings {
                 fallback_api_key: String::new(),
                 tts_url: String::new(),
                 tts_api_key: String::new(),
+                summary_url: default_summary_url(),
+                summary_api_key: String::new(),
             },
             meeting: MeetingSettings {
                 auto_save: true,

@@ -85,6 +85,11 @@ fn main() {
             commands::audio_output::audio_output_stop,
             commands::audio_output::audio_output_list_devices,
             commands::audio_output::audio_play_pcm,
+            // API tests
+            commands::api_test::api_test_realtime,
+            commands::api_test::api_test_fast_translation,
+            commands::api_test::api_test_summary,
+            commands::api_test::api_list_models,
         ])
         .run(tauri::generate_context!())
         .expect("error while running VoiceBridge");

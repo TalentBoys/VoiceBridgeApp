@@ -59,7 +59,9 @@
     "waiting": "Waiting for speech input...",
     "startPrompt": "Start a meeting to see live transcription",
     "original": "Original",
-    "translation": "Translation"
+    "translation": "Translation",
+    "meetingPanel": "Meeting",
+    "interpPanel": "Interpretation"
   },
   "stopDialog": {
     "title": "End Meeting",

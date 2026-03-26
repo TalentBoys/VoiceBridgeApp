@@ -19,7 +19,7 @@ export const DEFAULT_SETTINGS = {
     fallbackPrompt: ''
   },
   providers: {
-    summary: 'claude-sonnet-4-6',
+    summary: 'anthropic--claude-4.6-opus',
     translation: 'gemini-2.5-flash-lite'
   },
   api: {
@@ -28,7 +28,9 @@ export const DEFAULT_SETTINGS = {
     apiKey: '',
     fallbackApiKey: '',
     ttsUrl: '',
-    ttsApiKey: ''
+    ttsApiKey: '',
+    summaryUrl: 'http://localhost:9988/anthropic/v1',
+    summaryApiKey: ''
   },
   meeting: {
     autoSave: true,
@@ -50,8 +52,8 @@ export const SUPPORTED_LANGUAGES = [
 ]
 
 export const SUMMARY_MODELS = [
-  { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
-  { id: 'claude-opus-4-6', label: 'Claude Opus 4.6' },
+  { id: 'anthropic--claude-4.6-opus', label: 'Claude Opus 4.6' },
+  { id: 'anthropic--claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
   { id: 'gpt-5', label: 'GPT-5' },
   { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro' },
   { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' }
