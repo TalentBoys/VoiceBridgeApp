@@ -39,7 +39,6 @@
   "selectDevice": "Select Device",
   "refreshDevices": "Refresh Devices",
   "defaultMic": "System Default Mic",
-  "loopWarning": "Output device is the same as meeting input — this will cause a feedback loop!",
   "modeOn": "On",
   "modeOff": "Off",
   "connected": "Connected",

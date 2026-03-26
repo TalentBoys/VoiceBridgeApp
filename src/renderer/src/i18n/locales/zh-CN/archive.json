@@ -29,7 +29,8 @@
     "chinese": "中文",
     "english": "英文",
     "noSummary": "暂无摘要",
-    "noSummaryDesc": "点击上方按钮生成 AI 摘要"
+    "noSummaryDesc": "点击上方按钮生成 AI 摘要",
+    "download": "下载摘要"
   },
   "batchManage": "批量管理",
   "batchModeHint": "批量管理模式 — 在左侧选择会议",

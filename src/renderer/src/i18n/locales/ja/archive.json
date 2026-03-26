@@ -29,7 +29,8 @@
     "chinese": "中国語",
     "english": "英語",
     "noSummary": "要約なし",
-    "noSummaryDesc": "上のボタンをクリックしてAI要約を生成"
+    "noSummaryDesc": "上のボタンをクリックしてAI要約を生成",
+    "download": "要約をダウンロード"
   },
   "batchManage": "一括管理",
   "batchModeHint": "一括管理モード — 左側で会議を選択",

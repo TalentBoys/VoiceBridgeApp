@@ -39,7 +39,6 @@
   "selectDevice": "デバイスを選択",
   "refreshDevices": "デバイスを更新",
   "defaultMic": "システムデフォルトマイク",
-  "loopWarning": "出力デバイスが会議モードの入力と同じです。フィードバックループが発生します！",
   "modeOn": "オン",
   "modeOff": "オフ",
   "connected": "接続済み",

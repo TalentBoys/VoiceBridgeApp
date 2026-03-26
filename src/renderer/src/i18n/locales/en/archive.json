@@ -29,7 +29,8 @@
     "chinese": "Chinese",
     "english": "English",
     "noSummary": "No summary",
-    "noSummaryDesc": "Click the button above to generate an AI summary"
+    "noSummaryDesc": "Click the button above to generate an AI summary",
+    "download": "Download Summary"
   },
   "batchManage": "Batch Manage",
   "batchModeHint": "Batch mode — select meetings on the left",

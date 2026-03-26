@@ -294,6 +294,48 @@ export function ArchiveView() {
     }
   }, [selectedMeeting, buildTranscriptText])
 
+  const handleExportSummary = useCallback(async () => {
+    if (!selectedMeeting?.summary) return
+    const s = selectedMeeting.summary
+    const keyPoints = summaryLang === 'zh' ? (s.keyPointsZh || []) : s.keyPoints
+    const actionItems = summaryLang === 'zh' ? (s.actionItemsZh || []) : s.actionItems
+    const fullSummary = summaryLang === 'zh' ? s.fullSummaryZh : s.fullSummary
+
+    const lines: string[] = []
+    lines.push(`# ${selectedMeeting.title} — ${t('archive.summary.title')}`)
+    lines.push('')
+    if (keyPoints.length > 0) {
+      lines.push(`## ${t('archive.summary.keyPoints')}`)
+      keyPoints.forEach((p) => lines.push(`- ${p}`))
+      lines.push('')
+    }
+    if (actionItems.length > 0) {
+      lines.push(`## ${t('archive.summary.actionItems')}`)
+      actionItems.forEach((item) => lines.push(`- [ ] ${item}`))
+      lines.push('')
+    }
+    if (fullSummary) {
+      lines.push(`## ${t('archive.summary.fullSummary')}`)
+      lines.push(fullSummary)
+      lines.push('')
+    }
+    const content = lines.join('\n')
+    const langSuffix = summaryLang === 'zh' ? 'zh' : 'en'
+    const defaultName = `${selectedMeeting.title}-summary-${langSuffix}.md`
+    const downloads = await downloadDir()
+    const path = await save({
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
+      defaultPath: `${downloads}/${defaultName}`,
+    })
+    if (path) {
+      try {
+        await api.learning.saveFile(path, content)
+      } catch (err) {
+        console.error('Failed to save summary file:', err)
+      }
+    }
+  }, [selectedMeeting, summaryLang, t])
+
   const handleExportAudio = useCallback(async () => {
     if (!selectedMeeting?.audioFilePath) return
     const ext = selectedMeeting.audioFilePath.split('.').pop() || 'wav'
@@ -596,7 +638,15 @@ export function ArchiveView() {
                   </div>
                   <div className="px-6 py-2 flex items-center justify-between">
                     <h3 className="text-sm font-semibold">{t('archive.summary.title')}</h3>
-                    <div className="flex gap-1 text-xs">
+                    <div className="flex items-center gap-2 text-xs">
+                      <button
+                        onClick={handleExportSummary}
+                        className="flex items-center gap-1 px-2 py-0.5 rounded border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                        title={t('archive.summary.download')}
+                      >
+                        <Download size={12} />
+                      </button>
+                      <div className="flex gap-1">
                       <button
                         onClick={() => setSummaryLang('zh')}
                         className={cn(
@@ -619,6 +669,7 @@ export function ArchiveView() {
                       >
                         {t('archive.summary.english')}
                       </button>
+                      </div>
                     </div>
                   </div>
                   <div className="flex-1 overflow-y-auto px-6 pb-4 space-y-3">

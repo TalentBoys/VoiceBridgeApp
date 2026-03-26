@@ -119,14 +119,6 @@ export function MeetingView() {
 
   const isRecording = meetingSession.isRecording
 
-  // Detect loop: interpretation output == meeting input
-  const loopDetected = useMemo(() => {
-    if (!meetingModeEnabled || !interpModeEnabled) return false
-    if (!meetingInputDeviceId || !interpOutputDeviceId) return false
-    // Compare device IDs
-    return meetingInputDeviceId === interpOutputDeviceId
-  }, [meetingModeEnabled, interpModeEnabled, meetingInputDeviceId, interpOutputDeviceId])
-
   // Meeting mode audio capture
   const meetingCaptureEnabled = isRecording && meetingModeEnabled && meetingSession.sessionState === 'connected'
   const { setMuted: setMeetingCaptureMuted } = useAudioCapture({
@@ -704,15 +696,6 @@ export function MeetingView() {
                 )}
               </div>
 
-              {/* Loop warning */}
-              {loopDetected && (
-                <div className="flex items-start gap-2 p-2 rounded bg-red-500/10 border border-red-500/20">
-                  <AlertCircle size={14} className="text-red-500 mt-0.5 shrink-0" />
-                  <span className="text-xs text-red-600 dark:text-red-400">
-                    {t('meeting.loopWarning')}
-                  </span>
-                </div>
-              )}
             </div>
           )}
         </div>
