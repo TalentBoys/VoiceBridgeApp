@@ -7,7 +7,6 @@ export const DEFAULT_SETTINGS = {
     noiseGateThreshold: 0.01,
     silenceDurationMs: 500,
     vadThreshold: 0.5,
-    enableTTS: false,
     ttsVoice: 'alloy',
     ttsModel: 'tts-1'
   },
@@ -23,7 +22,7 @@ export const DEFAULT_SETTINGS = {
     translation: 'gemini-2.5-flash-lite'
   },
   api: {
-    realtimeUrl: 'ws://localhost:3000/openai/v1/realtime',
+    realtimeUrl: 'ws://localhost:9988/openai/v1/realtime',
     fallbackUrl: 'http://localhost:9988/google/v1beta',
     apiKey: '',
     fallbackApiKey: '',
@@ -48,7 +47,17 @@ export const SUPPORTED_LANGUAGES = [
   { code: 'ko', label: '한국어', englishName: 'Korean' },
   { code: 'de', label: 'Deutsch', englishName: 'German' },
   { code: 'fr', label: 'Français', englishName: 'French' },
-  { code: 'es', label: 'Español', englishName: 'Spanish' }
+  { code: 'es', label: 'Español', englishName: 'Spanish' },
+  { code: 'vi', label: 'Tiếng Việt', englishName: 'Vietnamese' },
+  { code: 'th', label: 'ไทย', englishName: 'Thai' },
+  { code: 'id', label: 'Bahasa Indonesia', englishName: 'Indonesian' },
+  { code: 'ms', label: 'Bahasa Melayu', englishName: 'Malay' },
+  { code: 'hi', label: 'हिन्दी', englishName: 'Hindi' },
+  { code: 'ar', label: 'العربية', englishName: 'Arabic' },
+  { code: 'pt', label: 'Português', englishName: 'Portuguese' },
+  { code: 'ru', label: 'Русский', englishName: 'Russian' },
+  { code: 'it', label: 'Italiano', englishName: 'Italian' },
+  { code: 'tr', label: 'Türkçe', englishName: 'Turkish' }
 ]
 
 export const SUMMARY_MODELS = [

@@ -3,13 +3,14 @@ import { useArchiveStore } from '../../stores/archiveStore'
 import { useAppStore } from '../../stores/appStore'
 import {
   Search, Trash2, FileText, Clock, Loader2, GripHorizontal,
-  CheckSquare, Square, Pencil, X, Users, Play, Pause, Volume2, Download
+  CheckSquare, Square, Pencil, X, Users, Play, Pause, Volume2, Download, Globe, ChevronDown
 } from 'lucide-react'
 import { formatDateTime, formatDuration } from '../../lib/utils'
 import { cn } from '../../lib/utils'
 import type { MeetingRecord } from '../../types'
 import { api } from '../../lib/tauri-bridge'
 import { useTranslation } from '../../i18n'
+import { SUPPORTED_LANGUAGES } from '../../lib/constants'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog'
 import { downloadDir } from '@tauri-apps/api/path'
@@ -56,8 +57,12 @@ export function ArchiveView() {
   } = useArchiveStore()
 
   const [generatingSummary, setGeneratingSummary] = useState(false)
+  const [translatingSummary, setTranslatingSummary] = useState(false)
   const [summaryError, setSummaryError] = useState<string | null>(null)
-  const [summaryLang, setSummaryLang] = useState<'zh' | 'en'>('zh')
+  const [summaryLang, setSummaryLang] = useState<'en' | 'translated'>('en')
+  const [summaryTargetLang, setSummaryTargetLang] = useState('zh')
+  const [showLangDropdown, setShowLangDropdown] = useState(false)
+  const langDropdownRef = useRef<HTMLDivElement>(null)
 
   // Summary panel drag resize
   const [summaryHeight, setSummaryHeight] = useState(200)
@@ -114,6 +119,19 @@ export function ArchiveView() {
     }
   }, [currentPage, loadMeetings])
 
+  // Close language dropdown on click outside
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (langDropdownRef.current && !langDropdownRef.current.contains(e.target as Node)) {
+        setShowLangDropdown(false)
+      }
+    }
+    if (showLangDropdown) {
+      document.addEventListener('mousedown', handleClickOutside)
+      return () => document.removeEventListener('mousedown', handleClickOutside)
+    }
+  }, [showLangDropdown])
+
   // Focus rename input when entering rename mode
   useEffect(() => {
     if (renamingId && renameInputRef.current) {
@@ -150,12 +168,30 @@ export function ArchiveView() {
     try {
       await api.summary.generate(selectedMeeting.id)
       await selectMeeting(selectedMeeting.id)
+      setSummaryLang('en')
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err)
       console.error('Failed to generate summary:', msg)
       setSummaryError(msg)
     } finally {
       setGeneratingSummary(false)
+    }
+  }
+
+  const handleTranslateSummary = async () => {
+    if (!selectedMeeting?.summary) return
+    setTranslatingSummary(true)
+    setSummaryError(null)
+    try {
+      await api.summary.translate(selectedMeeting.id, summaryTargetLang)
+      await selectMeeting(selectedMeeting.id)
+      setSummaryLang('translated')
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      console.error('Failed to translate summary:', msg)
+      setSummaryError(msg)
+    } finally {
+      setTranslatingSummary(false)
     }
   }
 
@@ -297,9 +333,11 @@ export function ArchiveView() {
   const handleExportSummary = useCallback(async () => {
     if (!selectedMeeting?.summary) return
     const s = selectedMeeting.summary
-    const keyPoints = summaryLang === 'zh' ? (s.keyPointsZh || []) : s.keyPoints
-    const actionItems = summaryLang === 'zh' ? (s.actionItemsZh || []) : s.actionItems
-    const fullSummary = summaryLang === 'zh' ? s.fullSummaryZh : s.fullSummary
+    const isTranslated = summaryLang === 'translated'
+    const keyPoints = isTranslated ? (s.translatedKeyPoints || []) : s.keyPoints
+    const actionItems = isTranslated ? (s.translatedActionItems || []) : s.actionItems
+    const fullSummary = isTranslated ? s.translatedFullSummary : s.fullSummary
+    const langCode = isTranslated ? (s.summaryLanguage || 'translated') : 'en'
 
     const lines: string[] = []
     lines.push(`# ${selectedMeeting.title} — ${t('archive.summary.title')}`)
@@ -320,8 +358,7 @@ export function ArchiveView() {
       lines.push('')
     }
     const content = lines.join('\n')
-    const langSuffix = summaryLang === 'zh' ? 'zh' : 'en'
-    const defaultName = `${selectedMeeting.title}-summary-${langSuffix}.md`
+    const defaultName = `${selectedMeeting.title}-summary-${langCode}.md`
     const downloads = await downloadDir()
     const path = await save({
       filters: [{ name: 'Markdown', extensions: ['md'] }],
@@ -648,15 +685,16 @@ export function ArchiveView() {
                       </button>
                       <div className="flex gap-1">
                       <button
-                        onClick={() => setSummaryLang('zh')}
+                        onClick={() => setSummaryLang('translated')}
                         className={cn(
                           'px-2 py-0.5 rounded transition-colors',
-                          summaryLang === 'zh'
+                          summaryLang === 'translated'
                             ? 'bg-primary text-primary-foreground'
                             : 'text-muted-foreground hover:bg-muted'
                         )}
                       >
-                        {t('archive.summary.chinese')}
+                        {SUPPORTED_LANGUAGES.find(l => l.code === (selectedMeeting.summary?.summaryLanguage || 'zh'))?.label
+                          || selectedMeeting.summary?.summaryLanguage || 'Translated'}
                       </button>
                       <button
                         onClick={() => setSummaryLang('en')}
@@ -667,14 +705,14 @@ export function ArchiveView() {
                             : 'text-muted-foreground hover:bg-muted'
                         )}
                       >
-                        {t('archive.summary.english')}
+                        English
                       </button>
                       </div>
                     </div>
                   </div>
                   <div className="flex-1 overflow-y-auto px-6 pb-4 space-y-3">
-                    {(summaryLang === 'zh'
-                      ? (selectedMeeting.summary.keyPointsZh || [])
+                    {(summaryLang === 'translated'
+                      ? (selectedMeeting.summary.translatedKeyPoints || [])
                       : selectedMeeting.summary.keyPoints
                     ).length > 0 && (
                       <div>
@@ -682,8 +720,8 @@ export function ArchiveView() {
                           {t('archive.summary.keyPoints')}
                         </p>
                         <ul className="text-sm space-y-1">
-                          {(summaryLang === 'zh'
-                            ? (selectedMeeting.summary.keyPointsZh || [])
+                          {(summaryLang === 'translated'
+                            ? (selectedMeeting.summary.translatedKeyPoints || [])
                             : selectedMeeting.summary.keyPoints
                           ).map((point, i) => (
                             <li key={i} className="flex items-start gap-2">
@@ -694,8 +732,8 @@ export function ArchiveView() {
                         </ul>
                       </div>
                     )}
-                    {(summaryLang === 'zh'
-                      ? (selectedMeeting.summary.actionItemsZh || [])
+                    {(summaryLang === 'translated'
+                      ? (selectedMeeting.summary.translatedActionItems || [])
                       : selectedMeeting.summary.actionItems
                     ).length > 0 && (
                       <div>
@@ -703,8 +741,8 @@ export function ArchiveView() {
                           {t('archive.summary.actionItems')}
                         </p>
                         <ul className="text-sm space-y-1">
-                          {(summaryLang === 'zh'
-                            ? (selectedMeeting.summary.actionItemsZh || [])
+                          {(summaryLang === 'translated'
+                            ? (selectedMeeting.summary.translatedActionItems || [])
                             : selectedMeeting.summary.actionItems
                           ).map((item, i) => (
                             <li key={i} className="flex items-start gap-2">
@@ -719,26 +757,58 @@ export function ArchiveView() {
                 </>
               ) : (
                 <div className="px-6 py-4">
-                  <button
-                    onClick={handleGenerateSummary}
-                    disabled={
-                      generatingSummary || selectedMeeting.entries.length === 0
-                    }
-                    className={cn(
-                      'px-4 py-2 rounded-lg text-sm font-medium',
-                      'bg-primary text-primary-foreground hover:bg-primary/90',
-                      'disabled:opacity-50 disabled:cursor-not-allowed',
-                      'transition-colors'
-                    )}
-                  >
-                    {generatingSummary && (
-                      <span className="flex items-center gap-2">
-                        <Loader2 size={14} className="animate-spin" />
-                        {t('archive.summary.generating')}
-                      </span>
-                    )}
-                    {!generatingSummary && t('archive.summary.generate')}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={handleGenerateSummary}
+                      disabled={
+                        generatingSummary || selectedMeeting.entries.length === 0
+                      }
+                      className={cn(
+                        'px-4 py-2 rounded-lg text-sm font-medium',
+                        'bg-primary text-primary-foreground hover:bg-primary/90',
+                        'disabled:opacity-50 disabled:cursor-not-allowed',
+                        'transition-colors'
+                      )}
+                    >
+                      {generatingSummary && (
+                        <span className="flex items-center gap-2">
+                          <Loader2 size={14} className="animate-spin" />
+                          {t('archive.summary.generating')}
+                        </span>
+                      )}
+                      {!generatingSummary && t('archive.summary.generate')}
+                    </button>
+                    {/* Language selector */}
+                    <div className="relative" ref={langDropdownRef}>
+                      <button
+                        onClick={() => setShowLangDropdown(!showLangDropdown)}
+                        className="flex items-center gap-1 px-3 py-2 rounded-lg text-sm border border-border hover:bg-muted transition-colors"
+                      >
+                        <Globe size={14} />
+                        <span>{SUPPORTED_LANGUAGES.find(l => l.code === summaryTargetLang)?.label || summaryTargetLang}</span>
+                        <ChevronDown size={12} />
+                      </button>
+                      {showLangDropdown && (
+                        <div className="absolute bottom-full mb-1 left-0 z-50 w-48 max-h-64 overflow-y-auto rounded-lg border border-border bg-background shadow-lg">
+                          {SUPPORTED_LANGUAGES.filter(l => l.code !== 'auto' && l.code !== 'en').map(lang => (
+                            <button
+                              key={lang.code}
+                              onClick={() => {
+                                setSummaryTargetLang(lang.code)
+                                setShowLangDropdown(false)
+                              }}
+                              className={cn(
+                                'w-full text-left px-3 py-1.5 text-sm hover:bg-muted transition-colors',
+                                summaryTargetLang === lang.code && 'bg-primary/10 text-primary font-medium'
+                              )}
+                            >
+                              {lang.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
                   {summaryError && (
                     <div className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400 break-all">
                       {summaryError}

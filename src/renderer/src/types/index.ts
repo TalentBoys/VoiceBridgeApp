@@ -37,9 +37,15 @@ export interface MeetingSummary {
   keyPoints: string[]
   actionItems: string[]
   fullSummary: string
-  keyPointsZh: string[]
-  actionItemsZh: string[]
-  fullSummaryZh: string
+  /** Language code for the translated version (e.g. "zh", "ja", "de") */
+  summaryLanguage: string
+  translatedKeyPoints: string[]
+  translatedActionItems: string[]
+  translatedFullSummary: string
+  /** @deprecated Legacy Chinese fields for backward compat */
+  keyPointsZh?: string[]
+  actionItemsZh?: string[]
+  fullSummaryZh?: string
 }
 
 // Application settings
@@ -52,7 +58,6 @@ export interface AppSettings {
     noiseGateThreshold: number
     silenceDurationMs: number
     vadThreshold: number
-    enableTTS: boolean
     ttsVoice: string
     ttsModel: string
   }

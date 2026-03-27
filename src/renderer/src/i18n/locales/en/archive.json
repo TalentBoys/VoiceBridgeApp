@@ -28,6 +28,7 @@
     "bilingual": "Bilingual",
     "chinese": "Chinese",
     "english": "English",
+    "selectLanguage": "Select summary language",
     "noSummary": "No summary",
     "noSummaryDesc": "Click the button above to generate an AI summary",
     "download": "Download Summary"

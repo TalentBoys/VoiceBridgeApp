@@ -14,7 +14,7 @@
   "api": {
     "realtimeUrl": "Realtime API URL",
     "realtimeUrlDesc": "WebSocket URL for GPT Realtime API (OpenAI-compatible). Required for all core features.",
-    "realtimeUrlPlaceholder": "ws://localhost:3000/openai/v1/realtime",
+    "realtimeUrlPlaceholder": "ws://localhost:9988/openai/v1/realtime",
     "fastTranslationUrl": "Fast Translation API URL",
     "fastTranslationUrlDesc": "HTTP URL for fast translation via Chat API (Gemini/OpenAI-compatible).",
     "fastTranslationUrlPlaceholder": "http://localhost:9988/google/v1beta",
@@ -93,7 +93,7 @@
       "intro": "To use system sound (e.g. Teams/Zoom meeting audio) as input, you need to install a virtual audio driver and create a Multi-Output Device in macOS.",
       "step1Title": "Step 1: Install BlackHole",
       "step1Desc": "Download and install BlackHole 2ch (free, open-source virtual audio driver).",
-      "step1Link": "https://existential.audio/blackhole/",
+      "step1Link": "https://github.com/existentialaudio/blackhole",
       "step2Title": "Step 2: Create a Multi-Output Device",
       "step2Desc1": "Open Audio MIDI Setup (search \"Audio MIDI Setup\" in Spotlight, or find it in Applications → Utilities).",
       "step2Desc2": "Click the \"+\" button at the bottom left and select \"Create Multi-Output Device\".",
@@ -109,8 +109,6 @@
     }
   },
   "tts": {
-    "enable": "Enable Text to Speech",
-    "enableDesc": "Convert translation results to speech",
     "voice": "Voice",
     "voiceDesc": "Select TTS voice",
     "model": "TTS Model",

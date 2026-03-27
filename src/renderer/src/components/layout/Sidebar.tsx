@@ -105,7 +105,7 @@ export function Sidebar() {
           </div>
         )}
         <div className="text-center">
-          <span className="text-[10px] text-muted-foreground/60">v1.0.0</span>
+          <span className="text-[10px] text-muted-foreground/60">v{__APP_VERSION__}</span>
         </div>
       </div>
     </div>

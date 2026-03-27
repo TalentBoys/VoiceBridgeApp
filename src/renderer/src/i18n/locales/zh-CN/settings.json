@@ -14,7 +14,7 @@
   "api": {
     "realtimeUrl": "实时 API 地址",
     "realtimeUrlDesc": "GPT Realtime API 的 WebSocket 地址（OpenAI 兼容协议）。所有核心功能均需此配置。",
-    "realtimeUrlPlaceholder": "ws://localhost:3000/openai/v1/realtime",
+    "realtimeUrlPlaceholder": "ws://localhost:9988/openai/v1/realtime",
     "fastTranslationUrl": "快速翻译 API 地址",
     "fastTranslationUrlDesc": "用于快速翻译的 Chat API HTTP 地址（Gemini/OpenAI 兼容协议）。",
     "fastTranslationUrlPlaceholder": "http://localhost:9988/google/v1beta",
@@ -93,7 +93,7 @@
       "intro": "要将系统声音（如 Teams/Zoom 会议音频）作为输入，需要安装虚拟音频驱动并在 macOS 中创建多输出设备。",
       "step1Title": "第 1 步：安装 BlackHole",
       "step1Desc": "从官网下载并安装 BlackHole 2ch（免费开源虚拟音频驱动）。",
-      "step1Link": "https://existential.audio/blackhole/",
+      "step1Link": "https://github.com/existentialaudio/blackhole",
       "step2Title": "第 2 步：创建多输出设备",
       "step2Desc1": "打开「音频 MIDI 设置」（在 Spotlight 中搜索 \"Audio MIDI Setup\" 或从「应用程序 → 实用工具」打开）。",
       "step2Desc2": "点击左下角「+」按钮，选择「创建多输出设备」。",
@@ -109,8 +109,6 @@
     }
   },
   "tts": {
-    "enable": "启用语音合成",
-    "enableDesc": "将翻译结果转换为语音",
     "voice": "语音",
     "voiceDesc": "选择 TTS 语音",
     "model": "TTS 模型",

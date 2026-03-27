@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
-import { AlertCircle, Volume2, VolumeX, Bot, MessageSquareText, ShieldOff, Headphones, Mic, Monitor, ToggleLeft, ToggleRight, Bug, HelpCircle, ExternalLink, X, RefreshCw } from 'lucide-react'
+import { AlertCircle, Volume2, VolumeX, Bot, MessageSquareText, ShieldOff, Headphones, Mic, MicOff, Monitor, ToggleLeft, ToggleRight, Bug, HelpCircle, ExternalLink, X, RefreshCw } from 'lucide-react'
 import { useMeeting } from '../../hooks/useMeeting'
 import { useAudioCapture } from '../../hooks/useAudioCapture'
 import { useAudioPlayback } from '../../hooks/useAudioPlayback'
@@ -76,6 +76,9 @@ export function MeetingView() {
   const enableTTSRef = useRef(enableTTS)
   enableTTSRef.current = enableTTS
 
+  // Mic toggle for interpretation mode (default: on, AEC handles echo cancellation)
+  const [interpMicOpen, setInterpMicOpen] = useState(true)
+
   // Custom TTS must be configured for interpretation mode
   const ttsConfigured = Boolean(settings.api.ttsUrl)
 
@@ -138,7 +141,8 @@ export function MeetingView() {
     sampleRate: settings.audio.sampleRate,
     noiseGateThreshold: noiseGate,
     onAudioLevel: interpSession.setAudioLevel,
-    enabled: interpCaptureEnabled
+    enabled: interpCaptureEnabled,
+    echoCancellation: true
   })
 
   // Debug: track audio capture enabled state
@@ -149,12 +153,16 @@ export function MeetingView() {
     debugLogRef.current(`[capture] interp: enabled=${interpCaptureEnabled} (recording=${isRecording}, mode=${interpModeEnabled}, ws=${interpSession.sessionState})`)
   }, [interpCaptureEnabled, isRecording, interpModeEnabled, interpSession.sessionState])
 
-  // Mute captures when paused
+  // Mute meeting capture when paused
   const isPaused = meetingSession.isPaused
   useEffect(() => {
     setMeetingCaptureMuted(isPaused)
-    setInterpCaptureMuted(isPaused)
-  }, [isPaused, setMeetingCaptureMuted, setInterpCaptureMuted])
+  }, [isPaused, setMeetingCaptureMuted])
+
+  // Mute interpretation capture when paused OR when mic toggle is off
+  useEffect(() => {
+    setInterpCaptureMuted(isPaused || !interpMicOpen)
+  }, [isPaused, interpMicOpen, setInterpCaptureMuted])
 
   // Debug: monitor all realtime events for both sessions
   useEffect(() => {
@@ -345,6 +353,7 @@ export function MeetingView() {
         ttsQueueRef.current = []
         ttsDrainingRef.current = false
         stopPlayback()
+        setInterpMicOpen(true)
         await interpSession.disconnectSession()
         await interpSession.stopMeeting()
       }
@@ -683,6 +692,22 @@ export function MeetingView() {
                   {enableTTS ? t('meeting.ttsOn') : t('meeting.ttsOff')}
                 </button>
 
+                {/* Mic toggle — only visible when recording */}
+                {isRecording && (
+                  <button
+                    onClick={() => setInterpMicOpen((prev) => !prev)}
+                    className={cn(
+                      'flex items-center gap-1 px-2 py-1 rounded-full text-[11px] transition-colors',
+                      interpMicOpen
+                        ? 'bg-green-500/10 text-green-600 hover:bg-green-500/20'
+                        : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                    )}
+                  >
+                    {interpMicOpen ? <Mic size={11} /> : <MicOff size={11} />}
+                    {interpMicOpen ? t('meeting.micOn') : t('meeting.micOff')}
+                  </button>
+                )}
+
                 {/* Session status */}
                 {isRecording && (
                   <span className={cn(
@@ -830,6 +855,7 @@ export function MeetingView() {
           ttsQueueRef.current = []
           ttsDrainingRef.current = false
           ttsGenerationRef.current++
+          setInterpMicOpen(true)
 
           // Create meeting records for each enabled mode
           if (meetingModeEnabled) {
@@ -875,6 +901,7 @@ export function MeetingView() {
           ttsQueueRef.current = []
           ttsDrainingRef.current = false
           stopPlayback()
+          setInterpMicOpen(true)
 
           // Disconnect all sessions in parallel with a timeout so stopMeeting
           // always runs even if WebSocket close hangs.

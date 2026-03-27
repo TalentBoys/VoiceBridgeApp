@@ -69,6 +69,7 @@ fn main() {
             commands::tts::tts_register_speaker,
             // Summary
             commands::summary::summary_generate,
+            commands::summary::summary_translate,
             // Learning
             commands::learning::learning_transcribe,
             commands::learning::learning_translate,

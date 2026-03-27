@@ -28,6 +28,7 @@
     "bilingual": "二言語",
     "chinese": "中国語",
     "english": "英語",
+    "selectLanguage": "要約の言語を選択",
     "noSummary": "要約なし",
     "noSummaryDesc": "上のボタンをクリックしてAI要約を生成",
     "download": "要約をダウンロード"

@@ -227,6 +227,8 @@ export const api = {
   summary: {
     generate: (meetingId: string, model?: string) =>
       invoke('summary_generate', { meetingId, model }),
+    translate: (meetingId: string, targetLanguage: string, model?: string) =>
+      invoke('summary_translate', { meetingId, targetLanguage, model }),
   },
 
   apiTest: {

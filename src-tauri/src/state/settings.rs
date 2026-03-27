@@ -28,7 +28,6 @@ pub struct AudioSettings {
     /// Server VAD activation threshold (0.0–1.0). Lower = more sensitive.
     #[serde(default = "default_vad_threshold")]
     pub vad_threshold: f32,
-    pub enable_tts: bool,
     pub tts_voice: String,
     pub tts_model: String,
 }
@@ -132,7 +131,6 @@ impl Default for AppSettings {
                 noise_gate_threshold: default_noise_gate_threshold(),
                 silence_duration_ms: default_silence_duration_ms(),
                 vad_threshold: default_vad_threshold(),
-                enable_tts: false,
                 tts_voice: "alloy".to_string(),
                 tts_model: "tts-1".to_string(),
             },
@@ -148,7 +146,7 @@ impl Default for AppSettings {
                 translation: "gemini-2.5-flash-lite".to_string(),
             },
             api: ApiSettings {
-                realtime_url: "ws://localhost:3000/openai/v1/realtime".to_string(),
+                realtime_url: "ws://localhost:9988/openai/v1/realtime".to_string(),
                 fallback_url: "http://localhost:9988/google/v1beta".to_string(),
                 api_key: String::new(),
                 fallback_api_key: String::new(),

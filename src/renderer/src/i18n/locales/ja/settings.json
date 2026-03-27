@@ -14,7 +14,7 @@
   "api": {
     "realtimeUrl": "リアルタイム API URL",
     "realtimeUrlDesc": "GPT Realtime API の WebSocket URL（OpenAI 互換プロトコル）。すべてのコア機能に必要です。",
-    "realtimeUrlPlaceholder": "ws://localhost:3000/openai/v1/realtime",
+    "realtimeUrlPlaceholder": "ws://localhost:9988/openai/v1/realtime",
     "fastTranslationUrl": "高速翻訳 API URL",
     "fastTranslationUrlDesc": "Chat API による高速翻訳用の HTTP URL（Gemini/OpenAI 互換プロトコル）。",
     "fastTranslationUrlPlaceholder": "http://localhost:9988/google/v1beta",
@@ -93,7 +93,7 @@
       "intro": "システムサウンド（Teams/Zoom会議の音声など）を入力として使用するには、仮想オーディオドライバをインストールし、macOSでマルチ出力デバイスを作成する必要があります。",
       "step1Title": "ステップ 1：BlackHole をインストール",
       "step1Desc": "BlackHole 2ch（無料のオープンソース仮想オーディオドライバ）をダウンロードしてインストールします。",
-      "step1Link": "https://existential.audio/blackhole/",
+      "step1Link": "https://github.com/existentialaudio/blackhole",
       "step2Title": "ステップ 2：マルチ出力デバイスを作成",
       "step2Desc1": "Audio MIDI 設定を開きます（Spotlightで「Audio MIDI Setup」と検索するか、アプリケーション → ユーティリティから開きます）。",
       "step2Desc2": "左下の「+」ボタンをクリックし、「マルチ出力デバイスを作成」を選択します。",
@@ -109,8 +109,6 @@
     }
   },
   "tts": {
-    "enable": "音声合成を有効化",
-    "enableDesc": "翻訳結果を音声に変換",
     "voice": "音声",
     "voiceDesc": "TTS音声を選択",
     "model": "TTSモデル",

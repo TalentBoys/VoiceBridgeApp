@@ -13,6 +13,8 @@
   "subtitle": "リアルタイム音声翻訳",
   "ttsOn": "読み上げON",
   "ttsOff": "読み上げOFF",
+  "micOn": "マイクON",
+  "micOff": "マイクOFF",
   "fallbackOn": "Flashモデル翻訳",
   "fallbackOff": "GPT翻訳",
   "speakerOnly": "スピーカーのみ",

@@ -44,11 +44,26 @@ pub struct TranscriptEntry {
 pub struct MeetingSummary {
     pub provider: String,
     pub generated_at: String,
+    /// Summary in English (primary)
     pub key_points: Vec<String>,
     pub action_items: Vec<String>,
     pub full_summary: String,
+    /// Language code for the translated version (e.g. "zh", "ja", "de")
+    #[serde(default)]
+    pub summary_language: String,
+    /// Translated summary in the user-chosen language
+    #[serde(default)]
+    pub translated_key_points: Vec<String>,
+    #[serde(default)]
+    pub translated_action_items: Vec<String>,
+    #[serde(default)]
+    pub translated_full_summary: String,
+    /// Legacy Chinese fields — kept for backward compat with old meeting files
+    #[serde(default, skip_serializing)]
     pub key_points_zh: Vec<String>,
+    #[serde(default, skip_serializing)]
     pub action_items_zh: Vec<String>,
+    #[serde(default, skip_serializing)]
     pub full_summary_zh: String,
 }
 
@@ -99,7 +114,16 @@ impl MeetingStoreState {
             return Ok(None);
         }
         let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
-        let meeting: MeetingRecord = serde_json::from_str(&content).map_err(|e| e.to_string())?;
+        let mut meeting: MeetingRecord = serde_json::from_str(&content).map_err(|e| e.to_string())?;
+        // Migrate legacy Chinese-only summaries to the new generic translated fields
+        if let Some(ref mut s) = meeting.summary {
+            if s.translated_key_points.is_empty() && !s.key_points_zh.is_empty() {
+                s.summary_language = "zh".to_string();
+                s.translated_key_points = std::mem::take(&mut s.key_points_zh);
+                s.translated_action_items = std::mem::take(&mut s.action_items_zh);
+                s.translated_full_summary = std::mem::take(&mut s.full_summary_zh);
+            }
+        }
         Ok(Some(meeting))
     }
 
@@ -116,7 +140,16 @@ impl MeetingStoreState {
             if path.extension().map_or(false, |ext| ext == "json") {
                 match fs::read_to_string(&path) {
                     Ok(content) => {
-                        if let Ok(meeting) = serde_json::from_str::<MeetingRecord>(&content) {
+                        if let Ok(mut meeting) = serde_json::from_str::<MeetingRecord>(&content) {
+                            // Migrate legacy Chinese-only summaries
+                            if let Some(ref mut s) = meeting.summary {
+                                if s.translated_key_points.is_empty() && !s.key_points_zh.is_empty() {
+                                    s.summary_language = "zh".to_string();
+                                    s.translated_key_points = std::mem::take(&mut s.key_points_zh);
+                                    s.translated_action_items = std::mem::take(&mut s.action_items_zh);
+                                    s.translated_full_summary = std::mem::take(&mut s.full_summary_zh);
+                                }
+                            }
                             meetings.push(meeting);
                         }
                     }

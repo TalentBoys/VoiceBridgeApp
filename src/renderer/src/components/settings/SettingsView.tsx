@@ -634,7 +634,7 @@ export function SettingsView() {
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 text-blue-500 hover:text-blue-600 hover:underline text-xs"
                   >
-                    existential.audio/blackhole <ExternalLink className="w-3 h-3" />
+                    github.com/existentialaudio/blackhole <ExternalLink className="w-3 h-3" />
                   </a>
                 </div>
 
@@ -757,21 +757,6 @@ export function SettingsView() {
 
         {/* TTS Settings */}
         <Section title={t('settings.sections.tts')}>
-          <Field label={t('settings.tts.enable')}>
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={settings.audio.enableTTS}
-                onChange={(e) =>
-                  updateSettings({
-                    audio: { ...settings.audio, enableTTS: e.target.checked }
-                  })
-                }
-                className="rounded border-border"
-              />
-              <span className="text-sm text-muted-foreground">{t('settings.tts.enableDesc')}</span>
-            </label>
-          </Field>
           <Field label={t('settings.api.ttsUrl')}>
             <input
               type="text"
