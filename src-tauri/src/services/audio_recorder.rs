@@ -49,7 +49,7 @@ impl AudioRecorderState {
     /// Start recording for `session_id` to `{save_dir}/{file_name}.wav`.
     /// `file_name` is sanitized to remove characters unsafe for the filesystem.
     /// If a recording is already active for this session, stops it first.
-    pub fn start_recording(&self, session_id: &str, file_name: &str, save_dir: &str) -> Option<PathBuf> {
+    pub fn start_recording(&self, session_id: &str, file_name: &str, save_dir: &str, sample_rate: u32) -> Option<PathBuf> {
         // Stop any existing recording for this session
         let prev = self.stop_recording(session_id);
 
@@ -70,7 +70,7 @@ impl AudioRecorderState {
         let file_path = dir.join(format!("{}.wav", safe_name));
         let spec = hound::WavSpec {
             channels: 1,
-            sample_rate: 24000,
+            sample_rate,
             bits_per_sample: 16,
             sample_format: hound::SampleFormat::Int,
         };

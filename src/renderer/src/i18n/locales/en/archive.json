@@ -21,7 +21,10 @@
   "summary": {
     "title": "AI Summary",
     "generate": "Generate AI Summary",
+    "regenerate": "Regenerate",
     "generating": "Generating summary...",
+    "translate": "Translate",
+    "translating": "Translating...",
     "keyPoints": "Key Points",
     "actionItems": "Action Items",
     "fullSummary": "Full Summary",

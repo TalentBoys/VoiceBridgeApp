@@ -2,6 +2,7 @@ pub mod api_client;
 pub mod audio_input;
 pub mod audio_output;
 pub mod audio_recorder;
+pub mod gemini_vad;
 pub mod realtime;
 pub mod summary;
 pub mod transcription;

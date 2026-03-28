@@ -30,6 +30,17 @@ pub struct AudioSettings {
     pub vad_threshold: f32,
     pub tts_voice: String,
     pub tts_model: String,
+    // Local VAD (Silero/MicVAD) parameters
+    #[serde(default = "default_local_vad_positive_threshold")]
+    pub local_vad_positive_threshold: f32,
+    #[serde(default = "default_local_vad_negative_threshold")]
+    pub local_vad_negative_threshold: f32,
+    #[serde(default = "default_local_vad_min_speech_frames")]
+    pub local_vad_min_speech_frames: u32,
+    #[serde(default = "default_local_vad_pre_speech_pad_frames")]
+    pub local_vad_pre_speech_pad_frames: u32,
+    #[serde(default = "default_local_vad_redemption_frames")]
+    pub local_vad_redemption_frames: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -46,6 +57,9 @@ pub struct TranslationSettings {
     /// Custom prompt for fallback Chat translation. Empty = use default.
     #[serde(default)]
     pub fallback_prompt: String,
+    /// Number of recent translation pairs to include as context (0–5, default 5).
+    #[serde(default = "default_context_count")]
+    pub context_count: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -67,8 +81,32 @@ fn default_vad_threshold() -> f32 {
     0.5
 }
 
+fn default_local_vad_positive_threshold() -> f32 {
+    0.5
+}
+
+fn default_local_vad_negative_threshold() -> f32 {
+    0.35
+}
+
+fn default_local_vad_min_speech_frames() -> u32 {
+    3
+}
+
+fn default_local_vad_pre_speech_pad_frames() -> u32 {
+    1
+}
+
+fn default_local_vad_redemption_frames() -> u32 {
+    8
+}
+
 fn default_translation_model() -> String {
     "gemini-2.5-flash-lite".to_string()
+}
+
+fn default_context_count() -> u8 {
+    1
 }
 
 fn default_translation_method() -> String {
@@ -133,6 +171,11 @@ impl Default for AppSettings {
                 vad_threshold: default_vad_threshold(),
                 tts_voice: "alloy".to_string(),
                 tts_model: "tts-1".to_string(),
+                local_vad_positive_threshold: default_local_vad_positive_threshold(),
+                local_vad_negative_threshold: default_local_vad_negative_threshold(),
+                local_vad_min_speech_frames: default_local_vad_min_speech_frames(),
+                local_vad_pre_speech_pad_frames: default_local_vad_pre_speech_pad_frames(),
+                local_vad_redemption_frames: default_local_vad_redemption_frames(),
             },
             translation: TranslationSettings {
                 source_language: "en".to_string(),
@@ -140,6 +183,7 @@ impl Default for AppSettings {
                 translation_method: default_translation_method(),
                 realtime_prompt: String::new(),
                 fallback_prompt: String::new(),
+                context_count: default_context_count(),
             },
             providers: ProviderSettings {
                 summary: "anthropic--claude-4.6-opus".to_string(),

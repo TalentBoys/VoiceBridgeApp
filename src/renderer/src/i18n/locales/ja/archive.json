@@ -21,7 +21,10 @@
   "summary": {
     "title": "AI 要約",
     "generate": "AI 要約を生成",
+    "regenerate": "再生成",
     "generating": "要約を生成中...",
+    "translate": "翻訳",
+    "translating": "翻訳中...",
     "keyPoints": "要点",
     "actionItems": "アクションアイテム",
     "fullSummary": "完全な要約",

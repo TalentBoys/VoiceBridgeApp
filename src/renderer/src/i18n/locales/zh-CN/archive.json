@@ -21,7 +21,10 @@
   "summary": {
     "title": "AI 摘要",
     "generate": "生成 AI 摘要",
+    "regenerate": "重新生成",
     "generating": "正在生成摘要...",
+    "translate": "翻译",
+    "translating": "正在翻译...",
     "keyPoints": "要点",
     "actionItems": "行动项",
     "fullSummary": "完整摘要",

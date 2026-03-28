@@ -100,11 +100,14 @@ export function useMeeting(sessionId: MeetingSessionId) {
         const entry = state.sessions[sessionId].entries.find((e) => e.id === entryId)
         if (entry && entry.translatedText) return
 
-        // Collect recent translated entries as context (up to 5)
-        const context: [string, string][] = state.sessions[sessionId].entries
-          .filter((e) => e.id !== entryId && e.originalText && e.translatedText)
-          .slice(-5)
-          .map((e) => [e.originalText, e.translatedText])
+        // Collect recent translated entries as context (up to contextCount)
+        const ctxCount = settings.translation.contextCount ?? 1
+        const context: [string, string][] = ctxCount > 0
+          ? state.sessions[sessionId].entries
+              .filter((e) => e.id !== entryId && e.originalText && e.translatedText)
+              .slice(-ctxCount)
+              .map((e) => [e.originalText, e.translatedText])
+          : []
 
         // Call Chat API fallback with context
         try {

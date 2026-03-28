@@ -8,14 +8,20 @@ export const DEFAULT_SETTINGS = {
     silenceDurationMs: 500,
     vadThreshold: 0.5,
     ttsVoice: 'alloy',
-    ttsModel: 'tts-1'
+    ttsModel: 'tts-1',
+    localVadPositiveThreshold: 0.5,
+    localVadNegativeThreshold: 0.35,
+    localVadMinSpeechFrames: 3,
+    localVadPreSpeechPadFrames: 1,
+    localVadRedemptionFrames: 8
   },
   translation: {
     sourceLanguage: 'en',
     targetLanguage: 'zh',
-    translationMethod: 'flash' as const,
+    translationMethod: 'flash' as 'flash' | 'realtime' | 'localVadGemini',
     realtimePrompt: '',
-    fallbackPrompt: ''
+    fallbackPrompt: '',
+    contextCount: 1
   },
   providers: {
     summary: 'anthropic--claude-4.6-opus',
@@ -110,3 +116,25 @@ Rules:
 
 export const DEFAULT_FALLBACK_PROMPT =
   `You are a professional translator. Translate the following text from {source} to {target}. Output ONLY the translation, nothing else. Preserve technical terms, acronyms, product names, and proper nouns in their original English form (e.g. API, SDK, Kubernetes, Sprint, CI/CD, SAP, HANA, Pull Request). Use prior conversation context to maintain consistency in terminology and style.`
+
+export const DEFAULT_GEMINI_VAD_PROMPT =
+  `You are a speech transcription and translation assistant.
+Given audio input in {source}, you must:
+1. Transcribe the speech accurately in its original language
+2. Translate the transcription into {target}
+
+Output format (strict, one pair per detected sentence):
+[Original]: <transcribed text>
+[Translation]: <translated text>
+
+If multiple sentences are detected, output each pair separately:
+[Original]: <sentence 1>
+[Translation]: <translation 1>
+[Original]: <sentence 2>
+[Translation]: <translation 2>
+
+Rules:
+- If no clear speech is detected, output exactly: [Empty]
+- Preserve technical terms, proper nouns, and acronyms in their original form
+- Be natural, accurate, and concise
+- Output ONLY the required format, nothing else`

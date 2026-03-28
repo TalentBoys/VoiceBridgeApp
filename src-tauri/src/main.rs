@@ -10,6 +10,7 @@ use state::settings::SettingsState;
 use state::meeting_store::MeetingStoreState;
 use state::learning_store::LearningStoreState;
 use services::realtime::RealtimeState;
+use services::gemini_vad::GeminiVadState;
 use services::audio_output::AudioOutputState;
 use services::audio_recorder::AudioRecorderState;
 use std::collections::HashMap;
@@ -27,6 +28,7 @@ fn main() {
         .manage(MeetingStoreState::new())
         .manage(LearningStoreState::new())
         .manage(RealtimeState(Arc::new(Mutex::new(HashMap::new()))))
+        .manage(GeminiVadState::new())
         .manage(AudioOutputState::new())
         .manage(AudioRecorderState::new())
         .invoke_handler(tauri::generate_handler![
@@ -54,6 +56,7 @@ fn main() {
             commands::meeting::meeting_update_last_entry,
             commands::meeting::meeting_update_speaker_map,
             commands::meeting::meeting_copy_audio,
+            commands::meeting::recorder_write_chunk,
             // Realtime
             commands::realtime::realtime_connect,
             commands::realtime::realtime_disconnect,
@@ -63,6 +66,12 @@ fn main() {
             commands::realtime::realtime_stop_native_capture,
             commands::realtime::realtime_set_native_capture_muted,
             commands::realtime::realtime_native_capture_active,
+            // Gemini VAD
+            commands::gemini_vad::gemini_vad_start,
+            commands::gemini_vad::gemini_vad_stop,
+            commands::gemini_vad::gemini_vad_stream_transcribe,
+            commands::gemini_vad::vad_start_native_stream,
+            commands::gemini_vad::vad_stop_native_stream,
             // TTS
             commands::tts::tts_synthesize,
             commands::tts::tts_list_speakers,

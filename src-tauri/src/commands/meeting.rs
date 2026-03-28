@@ -27,6 +27,7 @@ pub fn meeting_create(
     } else {
         settings.meeting.recording_directory.clone()
     };
+    let recording_sample_rate = if settings.translation.translation_method == "localVadGemini" { 16000 } else { 24000 };
     drop(settings);
 
     let now = chrono::Utc::now();
@@ -53,7 +54,7 @@ pub fn meeting_create(
 
     // Start audio recording if enabled, using meeting title as filename
     if enable_recording && !recording_dir.is_empty() {
-        audio_recorder.start_recording(&session_id, &title, &recording_dir);
+        audio_recorder.start_recording(&session_id, &title, &recording_dir, recording_sample_rate);
     }
 
     log::info!("Meeting created: {} (session={})", meeting.id, session_id);
@@ -213,5 +214,15 @@ pub async fn meeting_copy_audio(
     tokio::fs::copy(&source, &destination)
         .await
         .map_err(|e| format!("Failed to copy audio file: {}", e))?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn recorder_write_chunk(
+    session_id: String,
+    base64_audio: String,
+    audio_recorder: State<'_, AudioRecorderState>,
+) -> Result<(), String> {
+    audio_recorder.write_chunk(&session_id, &base64_audio);
     Ok(())
 }

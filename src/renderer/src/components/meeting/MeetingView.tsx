@@ -3,6 +3,7 @@ import { AlertCircle, Volume2, VolumeX, Bot, MessageSquareText, ShieldOff, Headp
 import { useMeeting } from '../../hooks/useMeeting'
 import { useAudioCapture } from '../../hooks/useAudioCapture'
 import { useAudioPlayback } from '../../hooks/useAudioPlayback'
+import { useGeminiVad } from '../../hooks/useGeminiVad'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useMeetingStore } from '../../stores/meetingStore'
 import { useAudioDevices } from '../../hooks/useAudioDevices'
@@ -121,9 +122,34 @@ export function MeetingView() {
   const ttsGenerationRef = useRef(0)
 
   const isRecording = meetingSession.isRecording
+  const isLocalVadGemini = settings.translation.translationMethod === 'localVadGemini'
 
-  // Meeting mode audio capture
-  const meetingCaptureEnabled = isRecording && meetingModeEnabled && meetingSession.sessionState === 'connected'
+  // Gemini VAD hooks (used when translationMethod === 'localVadGemini')
+  const geminiVadMeeting = useGeminiVad({
+    sessionId: 'meeting',
+    sourceLanguage: meetingSourceLang,
+    targetLanguage: meetingTargetLang,
+    deviceId: meetingInputDeviceId,
+    sampleRate: settings.audio.sampleRate,
+    noiseGateThreshold: noiseGate,
+    onAudioLevel: meetingSession.setAudioLevel,
+    startTimeRef: meetingSession.startTimeRef,
+    accumulatedPauseRef: meetingSession.accumulatedPauseRef,
+  })
+  const geminiVadInterp = useGeminiVad({
+    sessionId: 'interpretation',
+    sourceLanguage: interpSourceLang,
+    targetLanguage: interpTargetLang,
+    deviceId: interpInputDeviceId,
+    sampleRate: settings.audio.sampleRate,
+    noiseGateThreshold: noiseGate,
+    onAudioLevel: interpSession.setAudioLevel,
+    startTimeRef: interpSession.startTimeRef,
+    accumulatedPauseRef: interpSession.accumulatedPauseRef,
+  })
+
+  // Meeting mode audio capture (disabled when using localVadGemini — VAD handles capture)
+  const meetingCaptureEnabled = isRecording && meetingModeEnabled && meetingSession.sessionState === 'connected' && !isLocalVadGemini
   const { setMuted: setMeetingCaptureMuted } = useAudioCapture({
     sessionId: 'meeting',
     deviceId: meetingInputDeviceId,
@@ -133,8 +159,8 @@ export function MeetingView() {
     enabled: meetingCaptureEnabled
   })
 
-  // Interpretation mode audio capture
-  const interpCaptureEnabled = isRecording && interpModeEnabled && interpSession.sessionState === 'connected'
+  // Interpretation mode audio capture (disabled when using localVadGemini)
+  const interpCaptureEnabled = isRecording && interpModeEnabled && interpSession.sessionState === 'connected' && !isLocalVadGemini
   const { setMuted: setInterpCaptureMuted } = useAudioCapture({
     sessionId: 'interpretation',
     deviceId: interpInputDeviceId,
@@ -157,12 +183,14 @@ export function MeetingView() {
   const isPaused = meetingSession.isPaused
   useEffect(() => {
     setMeetingCaptureMuted(isPaused)
-  }, [isPaused, setMeetingCaptureMuted])
+    geminiVadMeeting.setMuted(isPaused)
+  }, [isPaused, setMeetingCaptureMuted, geminiVadMeeting])
 
   // Mute interpretation capture when paused OR when mic toggle is off
   useEffect(() => {
     setInterpCaptureMuted(isPaused || !interpMicOpen)
-  }, [isPaused, interpMicOpen, setInterpCaptureMuted])
+    geminiVadInterp.setMuted(isPaused || !interpMicOpen)
+  }, [isPaused, interpMicOpen, setInterpCaptureMuted, geminiVadInterp])
 
   // Debug: monitor all realtime events for both sessions
   useEffect(() => {
@@ -320,17 +348,25 @@ export function MeetingView() {
           sourceLanguage: meetingSourceLang,
           targetLanguage: meetingTargetLang,
         })
-        await meetingSession.connectSession({
-          sourceLanguage: meetingSourceLang,
-          targetLanguage: meetingTargetLang,
-          enableTTS: false,
-        })
+        if (isLocalVadGemini) {
+          try { await geminiVadMeeting.start() } catch (e) { console.error('Gemini VAD meeting toggle start failed:', e) }
+        } else {
+          await meetingSession.connectSession({
+            sourceLanguage: meetingSourceLang,
+            targetLanguage: meetingTargetLang,
+            enableTTS: false,
+          })
+        }
       } else {
-        await meetingSession.disconnectSession()
+        if (isLocalVadGemini) {
+          await geminiVadMeeting.stop()
+        } else {
+          await meetingSession.disconnectSession()
+        }
         await meetingSession.stopMeeting()
       }
     }
-  }, [meetingModeEnabled, isRecording, meetingSession, meetingSourceLang, meetingTargetLang])
+  }, [meetingModeEnabled, isRecording, meetingSession, meetingSourceLang, meetingTargetLang, isLocalVadGemini, geminiVadMeeting])
 
   const toggleInterpMode = useCallback(async () => {
     const newValue = !interpModeEnabled
@@ -341,24 +377,30 @@ export function MeetingView() {
           sourceLanguage: interpSourceLang,
           targetLanguage: interpTargetLang,
         })
-        // Always connect with enableTTS=false — TTS is handled by the custom
-        // synthesize queue (api.tts.synthesize), not the Realtime API inline audio.
-        await interpSession.connectSession({
-          sourceLanguage: interpSourceLang,
-          targetLanguage: interpTargetLang,
-          enableTTS: false,
-        })
+        if (isLocalVadGemini) {
+          try { await geminiVadInterp.start() } catch (e) { console.error('Gemini VAD interp toggle start failed:', e) }
+        } else {
+          await interpSession.connectSession({
+            sourceLanguage: interpSourceLang,
+            targetLanguage: interpTargetLang,
+            enableTTS: false,
+          })
+        }
       } else {
         ttsGenerationRef.current++
         ttsQueueRef.current = []
         ttsDrainingRef.current = false
         stopPlayback()
         setInterpMicOpen(true)
-        await interpSession.disconnectSession()
+        if (isLocalVadGemini) {
+          await geminiVadInterp.stop()
+        } else {
+          await interpSession.disconnectSession()
+        }
         await interpSession.stopMeeting()
       }
     }
-  }, [interpModeEnabled, isRecording, interpSession, interpSourceLang, interpTargetLang, stopPlayback])
+  }, [interpModeEnabled, isRecording, interpSession, interpSourceLang, interpTargetLang, stopPlayback, isLocalVadGemini, geminiVadInterp])
 
   // Combined session state for controls bar
   const combinedSessionState = (() => {
@@ -728,7 +770,8 @@ export function MeetingView() {
 
       {/* Shared toolbar: translation mode + noise gate */}
       <div className="px-6 py-2 flex items-center gap-4 border-b border-border">
-        {/* Translation mode toggle */}
+        {/* Translation mode toggle (hidden for localVadGemini since Gemini handles everything) */}
+        {!isLocalVadGemini && (
         <button
           onClick={() => {
             setForceFallback(!forceFallback)
@@ -745,6 +788,7 @@ export function MeetingView() {
           {forceFallback ? <MessageSquareText size={14} /> : <Bot size={14} />}
           {forceFallback ? t('meeting.fallbackOn') : t('meeting.fallbackOff')}
         </button>
+        )}
 
         {/* Noise gate slider */}
         <div className="flex items-center gap-1.5">
@@ -876,22 +920,42 @@ export function MeetingView() {
 
           // Connect enabled sessions
           if (meetingModeEnabled) {
-            debugLogRef.current(`Connecting meeting session: ${meetingSourceLang}→${meetingTargetLang}`)
-            await meetingSession.connectSession({
-              sourceLanguage: meetingSourceLang,
-              targetLanguage: meetingTargetLang,
-              enableTTS: false,
-            })
-            debugLogRef.current(`Meeting session connected, state=${meetingSession.sessionState}`)
+            if (isLocalVadGemini) {
+              debugLogRef.current(`Starting Gemini VAD meeting session: ${meetingSourceLang}→${meetingTargetLang}`)
+              try {
+                await geminiVadMeeting.start()
+                debugLogRef.current(`Gemini VAD meeting session started`)
+              } catch (e) {
+                debugLogRef.current(`Gemini VAD meeting FAILED: ${e instanceof Error ? e.message : String(e)}`)
+              }
+            } else {
+              debugLogRef.current(`Connecting meeting session: ${meetingSourceLang}→${meetingTargetLang}`)
+              await meetingSession.connectSession({
+                sourceLanguage: meetingSourceLang,
+                targetLanguage: meetingTargetLang,
+                enableTTS: false,
+              })
+              debugLogRef.current(`Meeting session connected, state=${meetingSession.sessionState}`)
+            }
           }
           if (interpModeEnabled && ttsConfigured) {
-            debugLogRef.current(`Connecting interp session: ${interpSourceLang}→${interpTargetLang}`)
-            await interpSession.connectSession({
-              sourceLanguage: interpSourceLang,
-              targetLanguage: interpTargetLang,
-              enableTTS: false,
-            })
-            debugLogRef.current(`Interp session connected, state=${interpSession.sessionState}`)
+            if (isLocalVadGemini) {
+              debugLogRef.current(`Starting Gemini VAD interp session: ${interpSourceLang}→${interpTargetLang}`)
+              try {
+                await geminiVadInterp.start()
+                debugLogRef.current(`Gemini VAD interp session started`)
+              } catch (e) {
+                debugLogRef.current(`Gemini VAD interp FAILED: ${e instanceof Error ? e.message : String(e)}`)
+              }
+            } else {
+              debugLogRef.current(`Connecting interp session: ${interpSourceLang}→${interpTargetLang}`)
+              await interpSession.connectSession({
+                sourceLanguage: interpSourceLang,
+                targetLanguage: interpTargetLang,
+                enableTTS: false,
+              })
+              debugLogRef.current(`Interp session connected, state=${interpSession.sessionState}`)
+            }
           }
           debugLogRef.current(`--- START COMPLETE ---`)
         }}
@@ -910,12 +974,19 @@ export function MeetingView() {
 
           try {
             const disconnects: Promise<void>[] = []
-            // Always disconnect sessions that are not in 'disconnected' state,
+            // Stop Gemini VAD sessions if active
+            if (geminiVadMeeting.isActive) {
+              disconnects.push(withTimeout(geminiVadMeeting.stop(), 3000))
+            }
+            if (geminiVadInterp.isActive) {
+              disconnects.push(withTimeout(geminiVadInterp.stop(), 3000))
+            }
+            // Always disconnect WebSocket sessions that are not in 'disconnected' state,
             // regardless of mode toggle, to avoid orphaned WebSocket connections.
-            if (meetingSession.sessionState !== 'disconnected') {
+            if (meetingSession.sessionState !== 'disconnected' && !geminiVadMeeting.isActive) {
               disconnects.push(withTimeout(meetingSession.disconnectSession(), 3000))
             }
-            if (interpSession.sessionState !== 'disconnected') {
+            if (interpSession.sessionState !== 'disconnected' && !geminiVadInterp.isActive) {
               disconnects.push(withTimeout(interpSession.disconnectSession(), 3000))
             }
             await Promise.all(disconnects)

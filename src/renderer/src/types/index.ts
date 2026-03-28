@@ -60,13 +60,20 @@ export interface AppSettings {
     vadThreshold: number
     ttsVoice: string
     ttsModel: string
+    // Local VAD (Silero/MicVAD) parameters — independent from Realtime server VAD
+    localVadPositiveThreshold: number
+    localVadNegativeThreshold: number
+    localVadMinSpeechFrames: number
+    localVadPreSpeechPadFrames: number
+    localVadRedemptionFrames: number
   }
   translation: {
     sourceLanguage: string
     targetLanguage: string
-    translationMethod: 'flash' | 'realtime'
+    translationMethod: 'flash' | 'realtime' | 'localVadGemini'
     realtimePrompt: string
     fallbackPrompt: string
+    contextCount: number
   }
   providers: {
     summary: string

@@ -204,6 +204,9 @@ export const api = {
 
     copyAudio: (source: string, destination: string) =>
       invoke<void>('meeting_copy_audio', { source, destination }),
+
+    writeRecorderChunk: (sessionId: string, base64Audio: string) =>
+      invoke<void>('recorder_write_chunk', { sessionId, base64Audio }),
   },
 
   tts: {
@@ -237,6 +240,38 @@ export const api = {
     summary: () => invoke<string>('api_test_summary'),
     listModels: (url: string, apiKey: string) =>
       invoke<string[]>('api_list_models', { url, apiKey }),
+  },
+
+  geminiVad: {
+    start: (sessionId: string) =>
+      invoke<boolean>('gemini_vad_start', { sessionId }),
+
+    stop: (sessionId: string) =>
+      invoke<boolean>('gemini_vad_stop', { sessionId }),
+
+    streamTranscribe: (sessionId: string, audioBase64Wav: string, sourceLanguage?: string, targetLanguage?: string) =>
+      invoke<void>('gemini_vad_stream_transcribe', { sessionId, audioBase64Wav, sourceLanguage, targetLanguage }),
+
+    startNativeStream: (sessionId: string, deviceName: string) =>
+      invoke<boolean>('vad_start_native_stream', { sessionId, deviceName }),
+
+    stopNativeStream: (sessionId: string) =>
+      invoke<boolean>('vad_stop_native_stream', { sessionId }),
+
+    onDelta: (sessionId: string, callback: (data: { text: string }) => void) =>
+      safeListener(`gemini-vad:${sessionId}:delta`, callback),
+
+    onDone: (sessionId: string, callback: (data: { text: string; original: string; translation: string }) => void) =>
+      safeListener(`gemini-vad:${sessionId}:done`, callback),
+
+    onError: (sessionId: string, callback: (data: { error: string }) => void) =>
+      safeListener(`gemini-vad:${sessionId}:error`, callback),
+
+    onNativeAudioChunk: (sessionId: string, callback: (data: { audio: string }) => void) =>
+      safeListener(`vad-native:${sessionId}:audio-chunk`, callback),
+
+    onNativeAudioLevel: (sessionId: string, callback: (data: { level: number }) => void) =>
+      safeListener(`vad-native:${sessionId}:audio-level`, callback),
   },
 
   learning: {

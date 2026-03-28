@@ -1,6 +1,7 @@
 pub mod api_test;
 pub mod audio;
 pub mod audio_output;
+pub mod gemini_vad;
 pub mod learning;
 pub mod meeting;
 pub mod realtime;

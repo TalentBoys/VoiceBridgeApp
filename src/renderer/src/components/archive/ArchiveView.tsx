@@ -14,6 +14,7 @@ import { SUPPORTED_LANGUAGES } from '../../lib/constants'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { save } from '@tauri-apps/plugin-dialog'
 import { downloadDir } from '@tauri-apps/api/path'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 
 // Color palette for speaker badges (same as TranscriptPanel)
 const SPEAKER_COLORS = [
@@ -320,6 +321,7 @@ export function ArchiveView() {
       filters: [{ name: 'Text', extensions: ['txt'] }],
       defaultPath: `${downloads}/${defaultName}`,
     })
+    getCurrentWindow().setFocus()
     if (path) {
       try {
         const content = buildTranscriptText(mode)
@@ -364,6 +366,7 @@ export function ArchiveView() {
       filters: [{ name: 'Markdown', extensions: ['md'] }],
       defaultPath: `${downloads}/${defaultName}`,
     })
+    getCurrentWindow().setFocus()
     if (path) {
       try {
         await api.learning.saveFile(path, content)
@@ -382,6 +385,7 @@ export function ArchiveView() {
       filters: [{ name: 'Audio', extensions: [ext] }],
       defaultPath: `${downloads}/${defaultName}`,
     })
+    getCurrentWindow().setFocus()
     if (path) {
       try {
         await api.meeting.copyAudio(selectedMeeting.audioFilePath, path)
@@ -676,6 +680,16 @@ export function ArchiveView() {
                   <div className="px-6 py-2 flex items-center justify-between">
                     <h3 className="text-sm font-semibold">{t('archive.summary.title')}</h3>
                     <div className="flex items-center gap-2 text-xs">
+                      {/* Re-generate */}
+                      <button
+                        onClick={handleGenerateSummary}
+                        disabled={generatingSummary}
+                        className="flex items-center gap-1 px-2 py-0.5 rounded border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors disabled:opacity-50"
+                        title={t('archive.summary.regenerate')}
+                      >
+                        {generatingSummary ? <Loader2 size={12} className="animate-spin" /> : <span>↻</span>}
+                      </button>
+                      {/* Download */}
                       <button
                         onClick={handleExportSummary}
                         className="flex items-center gap-1 px-2 py-0.5 rounded border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
@@ -683,132 +697,151 @@ export function ArchiveView() {
                       >
                         <Download size={12} />
                       </button>
-                      <div className="flex gap-1">
+                      {/* Translate: language picker + translate button */}
+                      <div className="relative" ref={langDropdownRef}>
+                        <button
+                          onClick={() => setShowLangDropdown(!showLangDropdown)}
+                          className="flex items-center gap-1 px-2 py-0.5 rounded border border-border text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                        >
+                          <Globe size={12} />
+                          <span>{SUPPORTED_LANGUAGES.find(l => l.code === summaryTargetLang)?.label || summaryTargetLang}</span>
+                          <ChevronDown size={10} />
+                        </button>
+                        {showLangDropdown && (
+                          <div className="absolute top-full mt-1 right-0 z-50 w-48 max-h-64 overflow-y-auto rounded-lg border border-border bg-background shadow-lg">
+                            {SUPPORTED_LANGUAGES.filter(l => l.code !== 'auto' && l.code !== 'en').map(lang => (
+                              <button
+                                key={lang.code}
+                                onClick={() => {
+                                  setSummaryTargetLang(lang.code)
+                                  setShowLangDropdown(false)
+                                }}
+                                className={cn(
+                                  'w-full text-left px-3 py-1.5 text-sm hover:bg-muted transition-colors',
+                                  summaryTargetLang === lang.code && 'bg-primary/10 text-primary font-medium'
+                                )}
+                              >
+                                {lang.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                       <button
-                        onClick={() => setSummaryLang('translated')}
+                        onClick={handleTranslateSummary}
+                        disabled={translatingSummary}
                         className={cn(
                           'px-2 py-0.5 rounded transition-colors',
-                          summaryLang === 'translated'
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-muted-foreground hover:bg-muted'
+                          'bg-primary text-primary-foreground hover:bg-primary/90',
+                          'disabled:opacity-50'
                         )}
                       >
-                        {SUPPORTED_LANGUAGES.find(l => l.code === (selectedMeeting.summary?.summaryLanguage || 'zh'))?.label
-                          || selectedMeeting.summary?.summaryLanguage || 'Translated'}
+                        {translatingSummary ? <Loader2 size={12} className="animate-spin" /> : t('archive.summary.translate')}
                       </button>
-                      <button
-                        onClick={() => setSummaryLang('en')}
-                        className={cn(
-                          'px-2 py-0.5 rounded transition-colors',
-                          summaryLang === 'en'
-                            ? 'bg-primary text-primary-foreground'
-                            : 'text-muted-foreground hover:bg-muted'
-                        )}
-                      >
-                        English
-                      </button>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex-1 overflow-y-auto px-6 pb-4 space-y-3">
-                    {(summaryLang === 'translated'
-                      ? (selectedMeeting.summary.translatedKeyPoints || [])
-                      : selectedMeeting.summary.keyPoints
-                    ).length > 0 && (
-                      <div>
-                        <p className="text-xs text-muted-foreground mb-1">
-                          {t('archive.summary.keyPoints')}
-                        </p>
-                        <ul className="text-sm space-y-1">
-                          {(summaryLang === 'translated'
-                            ? (selectedMeeting.summary.translatedKeyPoints || [])
-                            : selectedMeeting.summary.keyPoints
-                          ).map((point, i) => (
-                            <li key={i} className="flex items-start gap-2">
-                              <span className="text-primary mt-0.5">•</span>
-                              <span>{point}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                    {(summaryLang === 'translated'
-                      ? (selectedMeeting.summary.translatedActionItems || [])
-                      : selectedMeeting.summary.actionItems
-                    ).length > 0 && (
-                      <div>
-                        <p className="text-xs text-muted-foreground mb-1">
-                          {t('archive.summary.actionItems')}
-                        </p>
-                        <ul className="text-sm space-y-1">
-                          {(summaryLang === 'translated'
-                            ? (selectedMeeting.summary.translatedActionItems || [])
-                            : selectedMeeting.summary.actionItems
-                          ).map((item, i) => (
-                            <li key={i} className="flex items-start gap-2">
-                              <span className="text-yellow-500 mt-0.5">□</span>
-                              <span>{item}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                </>
-              ) : (
-                <div className="px-6 py-4">
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={handleGenerateSummary}
-                      disabled={
-                        generatingSummary || selectedMeeting.entries.length === 0
-                      }
-                      className={cn(
-                        'px-4 py-2 rounded-lg text-sm font-medium',
-                        'bg-primary text-primary-foreground hover:bg-primary/90',
-                        'disabled:opacity-50 disabled:cursor-not-allowed',
-                        'transition-colors'
-                      )}
-                    >
-                      {generatingSummary && (
-                        <span className="flex items-center gap-2">
-                          <Loader2 size={14} className="animate-spin" />
-                          {t('archive.summary.generating')}
-                        </span>
-                      )}
-                      {!generatingSummary && t('archive.summary.generate')}
-                    </button>
-                    {/* Language selector */}
-                    <div className="relative" ref={langDropdownRef}>
-                      <button
-                        onClick={() => setShowLangDropdown(!showLangDropdown)}
-                        className="flex items-center gap-1 px-3 py-2 rounded-lg text-sm border border-border hover:bg-muted transition-colors"
-                      >
-                        <Globe size={14} />
-                        <span>{SUPPORTED_LANGUAGES.find(l => l.code === summaryTargetLang)?.label || summaryTargetLang}</span>
-                        <ChevronDown size={12} />
-                      </button>
-                      {showLangDropdown && (
-                        <div className="absolute bottom-full mb-1 left-0 z-50 w-48 max-h-64 overflow-y-auto rounded-lg border border-border bg-background shadow-lg">
-                          {SUPPORTED_LANGUAGES.filter(l => l.code !== 'auto' && l.code !== 'en').map(lang => (
-                            <button
-                              key={lang.code}
-                              onClick={() => {
-                                setSummaryTargetLang(lang.code)
-                                setShowLangDropdown(false)
-                              }}
-                              className={cn(
-                                'w-full text-left px-3 py-1.5 text-sm hover:bg-muted transition-colors',
-                                summaryTargetLang === lang.code && 'bg-primary/10 text-primary font-medium'
-                              )}
-                            >
-                              {lang.label}
-                            </button>
-                          ))}
+                      {/* Language toggle (only when translation exists) */}
+                      {selectedMeeting.summary.summaryLanguage && selectedMeeting.summary.translatedKeyPoints?.length > 0 && (
+                        <div className="flex gap-1 ml-1">
+                          <button
+                            onClick={() => setSummaryLang('translated')}
+                            className={cn(
+                              'px-2 py-0.5 rounded transition-colors',
+                              summaryLang === 'translated'
+                                ? 'bg-primary text-primary-foreground'
+                                : 'text-muted-foreground hover:bg-muted'
+                            )}
+                          >
+                            {SUPPORTED_LANGUAGES.find(l => l.code === selectedMeeting.summary?.summaryLanguage)?.label
+                              || selectedMeeting.summary.summaryLanguage}
+                          </button>
+                          <button
+                            onClick={() => setSummaryLang('en')}
+                            className={cn(
+                              'px-2 py-0.5 rounded transition-colors',
+                              summaryLang === 'en'
+                                ? 'bg-primary text-primary-foreground'
+                                : 'text-muted-foreground hover:bg-muted'
+                            )}
+                          >
+                            English
+                          </button>
                         </div>
                       )}
                     </div>
                   </div>
+                  {summaryError && (
+                    <div className="mx-6 mb-2 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs text-red-600 dark:text-red-400 break-all">
+                      {summaryError}
+                    </div>
+                  )}
+                  <div className="flex-1 overflow-y-auto px-6 pb-4 space-y-3">
+                    {(() => {
+                      const hasTranslation = summaryLang === 'translated'
+                        && selectedMeeting.summary!.translatedKeyPoints?.length > 0
+                      const keyPoints = hasTranslation
+                        ? selectedMeeting.summary!.translatedKeyPoints
+                        : selectedMeeting.summary!.keyPoints
+                      const actionItems = hasTranslation
+                        ? selectedMeeting.summary!.translatedActionItems
+                        : selectedMeeting.summary!.actionItems
+                      return (
+                        <>
+                          {keyPoints.length > 0 && (
+                            <div>
+                              <p className="text-xs text-muted-foreground mb-1">
+                                {t('archive.summary.keyPoints')}
+                              </p>
+                              <ul className="text-sm space-y-1">
+                                {keyPoints.map((point, i) => (
+                                  <li key={i} className="flex items-start gap-2">
+                                    <span className="text-primary mt-0.5">•</span>
+                                    <span>{point}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                          {actionItems.length > 0 && (
+                            <div>
+                              <p className="text-xs text-muted-foreground mb-1">
+                                {t('archive.summary.actionItems')}
+                              </p>
+                              <ul className="text-sm space-y-1">
+                                {actionItems.map((item, i) => (
+                                  <li key={i} className="flex items-start gap-2">
+                                    <span className="text-yellow-500 mt-0.5">□</span>
+                                    <span>{item}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </>
+                      )
+                    })()}
+                  </div>
+                </>
+              ) : (
+                <div className="px-6 py-4">
+                  <button
+                    onClick={handleGenerateSummary}
+                    disabled={
+                      generatingSummary || selectedMeeting.entries.length === 0
+                    }
+                    className={cn(
+                      'px-4 py-2 rounded-lg text-sm font-medium',
+                      'bg-primary text-primary-foreground hover:bg-primary/90',
+                      'disabled:opacity-50 disabled:cursor-not-allowed',
+                      'transition-colors'
+                    )}
+                  >
+                    {generatingSummary && (
+                      <span className="flex items-center gap-2">
+                        <Loader2 size={14} className="animate-spin" />
+                        {t('archive.summary.generating')}
+                      </span>
+                    )}
+                    {!generatingSummary && t('archive.summary.generate')}
+                  </button>
                   {summaryError && (
                     <div className="mt-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-600 dark:text-red-400 break-all">
                       {summaryError}

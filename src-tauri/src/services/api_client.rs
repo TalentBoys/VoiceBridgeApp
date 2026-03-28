@@ -2,6 +2,42 @@ use serde::{Deserialize, Serialize};
 
 /// Shared HTTP client utilities for calling the AI Core Proxy API.
 
+/// Attempt to repair common JSON issues from LLM output:
+/// - Literal newlines/tabs inside string values (invalid in JSON, must be \n / \t)
+fn repair_json_string(raw: &str) -> String {
+    let mut result = String::with_capacity(raw.len());
+    let mut in_string = false;
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if in_string {
+            match ch {
+                '\\' => {
+                    // Preserve escape sequences as-is
+                    result.push('\\');
+                    if let Some(&next) = chars.peek() {
+                        result.push(next);
+                        chars.next();
+                    }
+                }
+                '"' => {
+                    result.push('"');
+                    in_string = false;
+                }
+                '\n' => result.push_str("\\n"),
+                '\r' => result.push_str("\\r"),
+                '\t' => result.push_str("\\t"),
+                _ => result.push(ch),
+            }
+        } else {
+            if ch == '"' {
+                in_string = true;
+            }
+            result.push(ch);
+        }
+    }
+    result
+}
+
 /// Build an HTTP client with optional Bearer token authentication.
 fn create_http_client(api_key: &str) -> Result<reqwest::Client, String> {
     if !api_key.is_empty() {
@@ -724,6 +760,10 @@ Be thorough and professional. Preserve all technical terms, acronyms, product na
     }
 
     let parsed: serde_json::Value = serde_json::from_str(&content)
+        .or_else(|_| {
+            let repaired = repair_json_string(&content);
+            serde_json::from_str(&repaired)
+        })
         .map_err(|e| format!("Failed to parse summary JSON: {} — raw: {}", e, content))?;
     Ok(parsed)
 }
@@ -736,20 +776,32 @@ pub async fn translate_summary(
     target_language: &str,
 ) -> Result<serde_json::Value, String> {
     let system_prompt = format!(
-        r#"You are a professional translator. Translate the following meeting summary JSON from English to {lang}.
+        r#"You are a professional translator. Translate the following meeting summary from English to {lang}.
 
-You MUST respond with ONLY a valid JSON object (no markdown fences, no extra text) containing these fields:
-- "translatedKeyPoints": array of translated key points in {lang} (strings)
-- "translatedActionItems": array of translated action items in {lang} (strings)
-- "translatedFullSummary": the translated full summary in {lang} (markdown string)
+You MUST respond using EXACTLY this XML format (no JSON, no markdown fences):
 
-Preserve all English technical terms (e.g. API, SDK, Sprint, PR, CI/CD, Kubernetes), product names, and abbreviations — do not translate them."#,
+<key_points>
+- translated point 1
+- translated point 2
+</key_points>
+<action_items>
+- translated item 1
+- translated item 2
+</action_items>
+<full_summary>
+translated markdown summary here
+</full_summary>
+
+Rules:
+- Each bullet in key_points and action_items starts with "- "
+- The full_summary can contain markdown formatting
+- Preserve all English technical terms (e.g. API, SDK, Sprint, PR, CI/CD, Kubernetes), product names, and abbreviations — do not translate them"#,
         lang = target_language
     );
 
     let client = create_http_client(api_key)?;
 
-    let mut content = if is_anthropic_endpoint(base_url) {
+    let content = if is_anthropic_endpoint(base_url) {
         let anthropic_req = AnthropicRequest {
             model: model.to_string(),
             max_tokens: 8192,
@@ -771,7 +823,7 @@ Preserve all English technical terms (e.g. API, SDK, Sprint, PR, CI/CD, Kubernet
             .map_err(|e| format!("Failed to parse translate response: {}", e))?;
         anthropic_resp.content.first()
             .map(|b| b.text.trim().to_string())
-            .unwrap_or_else(|| "{}".to_string())
+            .unwrap_or_default()
     } else if is_gemini_endpoint(base_url) {
         let gemini_req = GeminiRequest {
             system_instruction: GeminiSystemInstruction {
@@ -796,7 +848,7 @@ Preserve all English technical terms (e.g. API, SDK, Sprint, PR, CI/CD, Kubernet
         gemini_resp.candidates.first()
             .and_then(|c| c.content.parts.first())
             .map(|p| p.text.trim().to_string())
-            .unwrap_or_else(|| "{}".to_string())
+            .unwrap_or_default()
     } else {
         let resp = client
             .post(format!("{}/chat/completions", base_url))
@@ -819,20 +871,40 @@ Preserve all English technical terms (e.g. API, SDK, Sprint, PR, CI/CD, Kubernet
             .map_err(|e| format!("Failed to parse translate response: {}", e))?;
         chat_resp.choices.first()
             .map(|c| c.message.content.trim().to_string())
-            .unwrap_or_else(|| "{}".to_string())
+            .unwrap_or_default()
     };
 
-    // Strip markdown code fences if present
-    if content.starts_with("```") {
-        if let Some(start) = content.find('\n') {
-            content = content[start + 1..].to_string();
-        }
-        if content.ends_with("```") {
-            content = content[..content.len() - 3].trim().to_string();
-        }
-    }
+    // Parse XML-tagged response
+    let extract_tag = |tag: &str| -> String {
+        let open = format!("<{}>", tag);
+        let close = format!("</{}>", tag);
+        content.find(&open)
+            .and_then(|start| {
+                let after = start + open.len();
+                content[after..].find(&close).map(|end| {
+                    content[after..after + end].trim().to_string()
+                })
+            })
+            .unwrap_or_default()
+    };
 
-    let parsed: serde_json::Value = serde_json::from_str(&content)
-        .map_err(|e| format!("Failed to parse translated summary JSON: {} — raw: {}", e, content))?;
-    Ok(parsed)
+    let key_points_raw = extract_tag("key_points");
+    let action_items_raw = extract_tag("action_items");
+    let full_summary = extract_tag("full_summary");
+
+    let parse_bullets = |raw: &str| -> Vec<String> {
+        raw.lines()
+            .map(|l| l.trim())
+            .filter(|l| !l.is_empty())
+            .map(|l| l.strip_prefix("- ").unwrap_or(l).to_string())
+            .collect()
+    };
+
+    let result = serde_json::json!({
+        "translatedKeyPoints": parse_bullets(&key_points_raw),
+        "translatedActionItems": parse_bullets(&action_items_raw),
+        "translatedFullSummary": full_summary,
+    });
+
+    Ok(result)
 }

@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, FolderOpen, Loader2, Mic, Play, Plus, RefreshCw, Square, RotateCcw, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, FolderOpen, Loader2, Mic, Play, Plus, RefreshCw, Square, RotateCcw, X, Activity } from 'lucide-react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useAudioDevices } from '../../hooks/useAudioDevices'
 import { useTranslation, type Locale } from '../../i18n'
-import { api } from '../../lib/tauri-bridge'
+import { api, isTauri } from '../../lib/tauri-bridge'
+import { getOrtWasmConfig } from '../../lib/audio-utils'
 import {
   SUPPORTED_LANGUAGES,
   SUMMARY_MODELS,
   TRANSLATION_MODELS,
   TTS_VOICES,
   DEFAULT_REALTIME_PROMPT,
-  DEFAULT_FALLBACK_PROMPT
+  DEFAULT_FALLBACK_PROMPT,
+  DEFAULT_GEMINI_VAD_PROMPT
 } from '../../lib/constants'
 
 // Language options for the display language selector
@@ -57,6 +59,20 @@ export function SettingsView() {
   const audioChunksRef = useRef<Blob[]>([])
   const audioPreviewRef = useRef<HTMLAudioElement | null>(null)
 
+  // VAD test state
+  const [vadTestRunning, setVadTestRunning] = useState(false)
+  const [vadTestDevice, setVadTestDevice] = useState('')
+  const [vadTestLevel, setVadTestLevel] = useState(0)
+  const [vadTestLogs, setVadTestLogs] = useState<string[]>([])
+  const [vadSegmentCount, setVadSegmentCount] = useState(0)
+  const vadRef = useRef<import('@ricky0123/vad-web').MicVAD | null>(null)
+  const vadStreamRef = useRef<MediaStream | null>(null)
+  const vadAudioCtxRef = useRef<AudioContext | null>(null)
+  const vadStoppedRef = useRef(true)
+  const vadNativeUnsubsRef = useRef<Array<() => void>>([])
+  const vadLogRef = useRef<HTMLPreElement | null>(null)
+  const [vadTestSpeechProb, setVadTestSpeechProb] = useState(0)
+
   useEffect(() => {
     if (!loaded) {
       loadSettings()
@@ -71,6 +87,33 @@ export function SettingsView() {
       fetchSpeakers()
     }
   }, [isQwenTTS, loaded, settings.api.ttsUrl])
+
+  // Cleanup VAD test on unmount or when switching away from localVadGemini
+  useEffect(() => {
+    if (settings.translation.translationMethod !== 'localVadGemini' && vadTestRunning) {
+      handleVadTestStop()
+    }
+  }, [settings.translation.translationMethod])
+
+  useEffect(() => {
+    return () => {
+      if (vadRef.current) {
+        vadRef.current.pause()
+        vadRef.current = null
+      }
+      if (vadStreamRef.current) {
+        vadStreamRef.current.getTracks().forEach((t) => t.stop())
+        vadStreamRef.current = null
+      }
+      if (vadAudioCtxRef.current) {
+        vadAudioCtxRef.current.close().catch(() => {})
+        vadAudioCtxRef.current = null
+      }
+      vadNativeUnsubsRef.current.forEach((fn) => fn())
+      vadNativeUnsubsRef.current = []
+      vadStoppedRef.current = true
+    }
+  }, [])
 
   function fetchSpeakers() {
     setLoadingSpeakers(true)
@@ -241,6 +284,211 @@ export function SettingsView() {
     }
   }
 
+  // VAD test helpers
+  const VIRTUAL_DEVICE_PATTERN = /blackhole|loopback|soundflower|zoomaudio|teams audio/i
+
+  function vadLog(msg: string) {
+    const ts = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3 } as Intl.DateTimeFormatOptions)
+    setVadTestLogs(prev => [...prev, `[${ts}] ${msg}`])
+    setTimeout(() => vadLogRef.current?.scrollTo(0, vadLogRef.current.scrollHeight), 0)
+  }
+
+  async function handleVadTestStart() {
+    const testDeviceId = vadTestDevice || settings.audio.inputDeviceId
+    setVadTestLogs([])
+    setVadSegmentCount(0)
+    setVadTestLevel(0)
+    vadStoppedRef.current = false
+
+    try {
+      const isVirtual = isTauri() && VIRTUAL_DEVICE_PATTERN.test(testDeviceId)
+      vadLog(`Device: "${testDeviceId || '(default)'}", virtual=${isVirtual}`)
+
+      let stream: MediaStream
+
+      if (isVirtual) {
+        // Virtual device: native cpal capture -> synthetic MediaStream
+        const audioCtx = new AudioContext({ sampleRate: 16000 })
+        vadAudioCtxRef.current = audioCtx
+        const dest = audioCtx.createMediaStreamDestination()
+        const bufferSize = 4096
+        const scriptNode = audioCtx.createScriptProcessor(bufferSize, 1, 1)
+        const pendingChunks: Float32Array[] = []
+
+        scriptNode.onaudioprocess = (e) => {
+          const output = e.outputBuffer.getChannelData(0)
+          let written = 0
+          while (written < output.length && pendingChunks.length > 0) {
+            const chunk = pendingChunks[0]
+            const available = chunk.length
+            const needed = output.length - written
+            if (available <= needed) {
+              output.set(chunk, written)
+              written += available
+              pendingChunks.shift()
+            } else {
+              output.set(chunk.subarray(0, needed), written)
+              pendingChunks[0] = chunk.subarray(needed)
+              written += needed
+            }
+          }
+          for (let i = written; i < output.length; i++) output[i] = 0
+        }
+
+        scriptNode.connect(dest)
+        const gainNode = audioCtx.createGain()
+        gainNode.gain.value = 0
+        scriptNode.connect(gainNode)
+        gainNode.connect(audioCtx.destination)
+
+        const unsub1 = api.geminiVad.onNativeAudioChunk('vad-test', ({ audio }) => {
+          const binary = atob(audio)
+          const bytes = new Uint8Array(binary.length)
+          for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+          const int16 = new Int16Array(bytes.buffer)
+          const float32 = new Float32Array(int16.length)
+          for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768.0
+          pendingChunks.push(float32)
+        })
+        vadNativeUnsubsRef.current.push(unsub1)
+
+        const unsub2 = api.geminiVad.onNativeAudioLevel('vad-test', ({ level }) => {
+          if (!vadStoppedRef.current) setVadTestLevel(level)
+        })
+        vadNativeUnsubsRef.current.push(unsub2)
+
+        let deviceName = testDeviceId
+        if (isTauri()) {
+          try {
+            const devs = await api.audio.listInputDevices() as Array<{ name: string }>
+            const match = devs.find((d) => d.name === testDeviceId)
+            if (match) deviceName = match.name
+          } catch { /* use as-is */ }
+        }
+
+        vadLog(`Starting native capture: "${deviceName}"`)
+        await api.geminiVad.startNativeStream('vad-test', deviceName)
+        stream = dest.stream
+      } else {
+        // Physical mic: getUserMedia
+        let browserDeviceId = testDeviceId
+        if (isTauri() && testDeviceId) {
+          try {
+            const mediaDevices = await navigator.mediaDevices.enumerateDevices()
+            const audioInputs = mediaDevices.filter((d) => d.kind === 'audioinput')
+            const match = audioInputs.find((d) => d.label === testDeviceId)
+              || audioInputs.find((d) => d.label.includes(testDeviceId) || testDeviceId.includes(d.label))
+            if (match) {
+              browserDeviceId = match.deviceId
+              vadLog(`Resolved: "${testDeviceId}" → "${match.label}"`)
+            } else {
+              vadLog(`No browser match for "${testDeviceId}", using default`)
+              browserDeviceId = ''
+            }
+          } catch { /* use as-is */ }
+        }
+
+        vadLog(`getUserMedia deviceId="${browserDeviceId || '(default)'}"`)
+        const mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: browserDeviceId
+            ? { deviceId: { exact: browserDeviceId }, channelCount: 1, sampleRate: { ideal: 16000 }, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+            : { channelCount: 1, sampleRate: { ideal: 16000 }, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        })
+        stream = mediaStream
+        vadLog(`getUserMedia OK, tracks=${stream.getAudioTracks().length}`)
+
+        // Level metering
+        const audioCtx = new AudioContext({ sampleRate: 16000 })
+        vadAudioCtxRef.current = audioCtx
+        const source = audioCtx.createMediaStreamSource(stream)
+        const analyser = audioCtx.createAnalyser()
+        analyser.fftSize = 2048
+        source.connect(analyser)
+        const dataArray = new Float32Array(analyser.fftSize)
+        const levelInterval = setInterval(() => {
+          if (vadStoppedRef.current) { clearInterval(levelInterval); return }
+          analyser.getFloatTimeDomainData(dataArray)
+          let sum = 0
+          for (let i = 0; i < dataArray.length; i++) sum += dataArray[i] * dataArray[i]
+          setVadTestLevel(Math.sqrt(sum / dataArray.length))
+        }, 100)
+      }
+
+      vadStreamRef.current = stream
+
+      // Init MicVAD
+      vadLog('Initializing MicVAD (Silero v5)...')
+      const capturedStream = stream
+      let segCount = 0
+
+      // Fetch ORT WASM config (blob URL workaround for Tauri's WKWebView)
+      const { ortConfig } = await getOrtWasmConfig()
+      vadLog('ORT WASM config ready (blob URL)')
+
+      const { MicVAD } = await import('@ricky0123/vad-web')
+      const vad = await MicVAD.new({
+        getStream: async () => capturedStream,
+        pauseStream: async (s) => { s.getTracks().forEach((t) => (t.enabled = false)) },
+        resumeStream: async (s) => { s.getTracks().forEach((t) => (t.enabled = true)); return s },
+        model: 'v5',
+        baseAssetPath: '/',
+        ortConfig,
+        positiveSpeechThreshold: settings.audio.localVadPositiveThreshold,
+        negativeSpeechThreshold: settings.audio.localVadNegativeThreshold,
+        redemptionFrames: settings.audio.localVadRedemptionFrames,
+        minSpeechFrames: settings.audio.localVadMinSpeechFrames,
+        preSpeechPadFrames: settings.audio.localVadPreSpeechPadFrames,
+        onFrameProcessed: (probs: { isSpeech: number }) => {
+          if (!vadStoppedRef.current) setVadTestSpeechProb(probs.isSpeech)
+        },
+        onSpeechStart: () => {
+          vadLog(`🎙 ${t('settings.vadTest.speechStart')}`)
+        },
+        onSpeechEnd: (audio: Float32Array) => {
+          if (vadStoppedRef.current) return
+          segCount++
+          const durationMs = Math.round((audio.length / 16000) * 1000)
+          vadLog(`✂ ${t('settings.vadTest.speechEnd')} #${segCount}: ${audio.length} ${t('settings.vadTest.samples')}, ${t('settings.vadTest.duration')}=${durationMs}ms`)
+          setVadSegmentCount(segCount)
+        },
+      })
+
+      vad.start()
+      vadRef.current = vad
+      setVadTestRunning(true)
+      vadLog('MicVAD started. Listening for speech...')
+    } catch (err) {
+      vadLog(`ERROR: ${err instanceof Error ? err.message : String(err)}`)
+      setVadTestRunning(false)
+    }
+  }
+
+  async function handleVadTestStop() {
+    vadStoppedRef.current = true
+    setVadTestRunning(false)
+    setVadTestLevel(0)
+    setVadTestSpeechProb(0)
+
+    if (vadRef.current) {
+      vadRef.current.pause()
+      vadRef.current = null
+    }
+    if (vadStreamRef.current) {
+      vadStreamRef.current.getTracks().forEach((t) => t.stop())
+      vadStreamRef.current = null
+    }
+    if (vadAudioCtxRef.current) {
+      await vadAudioCtxRef.current.close().catch(() => {})
+      vadAudioCtxRef.current = null
+    }
+    vadNativeUnsubsRef.current.forEach((fn) => fn())
+    vadNativeUnsubsRef.current = []
+    if (isTauri()) {
+      try { await api.geminiVad.stopNativeStream('vad-test') } catch { /* ignore */ }
+    }
+    vadLog('VAD test stopped.')
+  }
+
   // TTS test: synthesize text and play it, logging each step
   function ttsLog(msg: string) {
     const ts = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3 } as Intl.DateTimeFormatOptions)
@@ -350,15 +598,37 @@ export function SettingsView() {
           <p className="text-sm text-muted-foreground mt-1">{t('settings.subtitle')}</p>
         </div>
 
+        {/* Translation Method — top-level selector */}
+        <Section title={t('settings.translation.translationMethod')}>
+          <Field label={t('settings.translation.translationMethod')}>
+            <select
+              value={settings.translation.translationMethod || 'flash'}
+              onChange={(e) =>
+                updateSettings({
+                  translation: { ...settings.translation, translationMethod: e.target.value as 'flash' | 'realtime' | 'localVadGemini' }
+                })
+              }
+              className="input-field"
+            >
+              <option value="flash">{t('settings.translation.methodFlash')}</option>
+              <option value="realtime">{t('settings.translation.methodRealtime')}</option>
+              <option value="localVadGemini">{t('settings.translation.methodLocalVadGemini')}</option>
+            </select>
+            <p className="text-xs text-muted-foreground mt-1">
+              {t('settings.translation.translationMethodDesc')}
+            </p>
+          </Field>
+        </Section>
+
         {/* API Settings */}
         <Section title={t('settings.sections.api')}>
           {/* Warning banners */}
-          {!settings.api.realtimeUrl && (
+          {!settings.api.realtimeUrl && settings.translation.translationMethod !== 'localVadGemini' && (
             <div className="rounded-md border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
               {t('settings.api.warningRealtimeMissing')}
             </div>
           )}
-          {!settings.api.fallbackUrl && (
+          {!settings.api.fallbackUrl && settings.translation.translationMethod !== 'realtime' && (
             <div className="rounded-md border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-700 dark:text-yellow-400">
               {t('settings.api.warningFastTranslationMissing')}
             </div>
@@ -369,7 +639,8 @@ export function SettingsView() {
             </div>
           )}
 
-          {/* 1. Realtime API */}
+          {/* 1. Realtime API — hidden in localVadGemini mode */}
+          {settings.translation.translationMethod !== 'localVadGemini' && (
           <ApiEndpointGroup
             label={t('settings.api.realtimeUrl')}
             desc={t('settings.api.realtimeUrlDesc')}
@@ -384,8 +655,10 @@ export function SettingsView() {
             onTest={() => api.apiTest.realtime()}
             t={t}
           />
+          )}
 
-          {/* 2. Fast Translation API */}
+          {/* 2. Fast Translation API — hidden in "All by GPT Realtime" mode */}
+          {settings.translation.translationMethod !== 'realtime' && (
           <ApiEndpointGroup
             label={t('settings.api.fastTranslationUrl')}
             desc={t('settings.api.fastTranslationUrlDesc')}
@@ -407,6 +680,7 @@ export function SettingsView() {
               recommendedId: 'gemini-2.5-flash-lite',
             }}
           />
+          )}
 
           {/* 3. Summary API */}
           <ApiEndpointGroup
@@ -471,23 +745,29 @@ export function SettingsView() {
               ))}
             </select>
           </Field>
-          <Field label={t('settings.translation.translationMethod')}>
-            <select
-              value={settings.translation.translationMethod || 'flash'}
+          <Field label={`${t('settings.translation.contextCount')}: ${settings.translation.contextCount ?? 1}`}>
+            <input
+              type="range"
+              min={0}
+              max={5}
+              step={1}
+              value={settings.translation.contextCount ?? 1}
               onChange={(e) =>
                 updateSettings({
-                  translation: { ...settings.translation, translationMethod: e.target.value as 'flash' | 'realtime' }
+                  translation: { ...settings.translation, contextCount: Number(e.target.value) }
                 })
               }
-              className="input-field"
-            >
-              <option value="flash">{t('settings.translation.methodFlash')}</option>
-              <option value="realtime">{t('settings.translation.methodRealtime')}</option>
-            </select>
+              className="w-full accent-primary"
+            />
+            <div className="flex justify-between text-xs text-muted-foreground mt-1">
+              <span>0 ({t('settings.translation.contextCountOff')})</span>
+              <span>5</span>
+            </div>
             <p className="text-xs text-muted-foreground mt-1">
-              {t('settings.translation.translationMethodDesc')}
+              {t('settings.translation.contextCountDesc')}
             </p>
           </Field>
+          {settings.translation.translationMethod !== 'localVadGemini' && (
           <Field label={t('settings.translation.realtimePrompt')}>
             <textarea
               value={settings.translation.realtimePrompt}
@@ -515,6 +795,7 @@ export function SettingsView() {
               )}
             </div>
           </Field>
+          )}
           <Field label={t('settings.translation.fallbackPrompt')}>
             <textarea
               value={settings.translation.fallbackPrompt}
@@ -524,7 +805,7 @@ export function SettingsView() {
                 })
               }
               className="input-field min-h-[100px] resize-y font-mono text-xs"
-              placeholder={DEFAULT_FALLBACK_PROMPT}
+              placeholder={settings.translation.translationMethod === 'localVadGemini' ? DEFAULT_GEMINI_VAD_PROMPT : DEFAULT_FALLBACK_PROMPT}
               rows={4}
             />
             <div className="flex items-center justify-between mt-1">
@@ -707,6 +988,8 @@ export function SettingsView() {
               {t('settings.audio.noiseGateDesc')}
             </p>
           </Field>
+          {/* Realtime server VAD settings — hidden in localVadGemini mode */}
+          {settings.translation.translationMethod !== 'localVadGemini' && (<>
           <Field label={t('settings.audio.silenceDuration')}>
             <div className="flex items-center gap-3">
               <input
@@ -753,7 +1036,248 @@ export function SettingsView() {
               {t('settings.audio.vadThresholdDesc')}
             </p>
           </Field>
+          </>)}
         </Section>
+
+        {/* Local VAD Test — only in localVadGemini mode */}
+        {settings.translation.translationMethod === 'localVadGemini' && (
+        <Section title={t('settings.sections.vadTest')}>
+          <p className="text-xs text-muted-foreground -mt-2">{t('settings.vadTest.desc')}</p>
+          <Field label={t('settings.vadTest.device')}>
+            <div className="flex items-center gap-2">
+              <select
+                value={vadTestDevice}
+                onChange={(e) => setVadTestDevice(e.target.value)}
+                className="input-field flex-1"
+                disabled={vadTestRunning}
+              >
+                <option value="">{settings.audio.inputDeviceId ? `${t('settings.audio.autoSelect')} (${settings.audio.inputDeviceId})` : t('settings.audio.autoSelect')}</option>
+                {devices.map((d) => {
+                  let tag = ''
+                  if (d.isVirtualDevice) {
+                    switch (d.virtualType) {
+                      case 'blackhole': tag = ' (BlackHole)'; break
+                      case 'teams': tag = ' (Teams Audio)'; break
+                      case 'zoom': tag = ' (Zoom Audio)'; break
+                      case 'loopback': tag = ' (Loopback)'; break
+                      case 'soundflower': tag = ' (Soundflower)'; break
+                      default: tag = ` (${t('settings.audio.virtualDeviceTip')})`
+                    }
+                  }
+                  return (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label}{tag}
+                    </option>
+                  )
+                })}
+              </select>
+              <button
+                type="button"
+                onClick={refreshDevices}
+                disabled={devicesLoading || vadTestRunning}
+                className="p-2 rounded-md border border-border hover:bg-accent text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+                title={t('settings.audio.refreshDevices')}
+              >
+                <RefreshCw size={16} className={devicesLoading ? 'animate-spin' : ''} />
+              </button>
+            </div>
+          </Field>
+          {/* Audio level meter */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <label className="text-xs text-muted-foreground">{t('settings.vadTest.audioLevel')}</label>
+              <span className="text-[10px] font-mono text-muted-foreground">{vadTestLevel.toFixed(4)}</span>
+            </div>
+            <div className="h-2 rounded-full bg-muted overflow-hidden">
+              <div
+                className="h-full rounded-full transition-all duration-75"
+                style={{
+                  width: `${Math.min(vadTestLevel * 2000, 100)}%`,
+                  backgroundColor: vadTestLevel > 0.02 ? '#22c55e' : vadTestLevel > 0.005 ? '#eab308' : '#6b7280',
+                }}
+              />
+            </div>
+          </div>
+          {/* Speech probability meter */}
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <label className="text-xs text-muted-foreground">{t('settings.vadTest.speechProb')}</label>
+              <span className="text-[10px] font-mono text-muted-foreground">{(vadTestSpeechProb * 100).toFixed(1)}%</span>
+            </div>
+            <div className="h-2 rounded-full bg-muted overflow-hidden">
+              <div
+                className="h-full rounded-full transition-all duration-75"
+                style={{
+                  width: `${vadTestSpeechProb * 100}%`,
+                  backgroundColor: vadTestSpeechProb > settings.audio.localVadPositiveThreshold ? '#22c55e' : vadTestSpeechProb > settings.audio.localVadNegativeThreshold ? '#eab308' : '#6b7280',
+                }}
+              />
+            </div>
+          </div>
+          {/* Status + controls */}
+          <div className="flex items-center gap-2">
+            {!vadTestRunning ? (
+              <button
+                onClick={handleVadTestStart}
+                className="px-3 py-1.5 text-xs rounded-md bg-primary text-primary-foreground hover:bg-primary/90 flex items-center gap-1.5"
+              >
+                <Activity size={12} />
+                {t('settings.vadTest.start')}
+              </button>
+            ) : (
+              <button
+                onClick={handleVadTestStop}
+                className="px-3 py-1.5 text-xs rounded-md bg-red-500 text-white hover:bg-red-600 flex items-center gap-1.5"
+              >
+                <Square size={12} />
+                {t('settings.vadTest.stop')}
+              </button>
+            )}
+            <span className={`text-xs font-medium ${vadTestRunning ? 'text-green-500' : 'text-muted-foreground'}`}>
+              {vadTestRunning ? t('settings.vadTest.running') : t('settings.vadTest.stopped')}
+            </span>
+            {vadTestRunning && (
+              <span className="text-xs text-muted-foreground ml-auto">
+                {t('settings.vadTest.segments')}: {vadSegmentCount}
+              </span>
+            )}
+          </div>
+          {/* Debug log */}
+          {vadTestLogs.length > 0 && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-muted-foreground">Debug Log</label>
+                <button
+                  onClick={() => setVadTestLogs([])}
+                  className="px-2 py-0.5 text-[10px] rounded text-muted-foreground hover:bg-muted"
+                >
+                  {t('settings.vadTest.clearLog')}
+                </button>
+              </div>
+              <pre
+                ref={vadLogRef}
+                className="text-[11px] p-3 rounded-md font-mono break-all whitespace-pre-wrap bg-zinc-950 text-green-400 dark:bg-zinc-950 dark:text-green-400 max-h-64 overflow-y-auto border border-zinc-800"
+              >
+                {vadTestLogs.join('\n')}
+              </pre>
+            </div>
+          )}
+          {/* Local VAD Parameters */}
+          <div className="border-t border-border pt-4 mt-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <h4 className="text-sm font-medium">VAD Parameters</h4>
+              <button
+                onClick={() => {
+                  updateSettings({
+                    audio: {
+                      ...settings.audio,
+                      localVadPositiveThreshold: 0.5,
+                      localVadNegativeThreshold: 0.35,
+                      localVadMinSpeechFrames: 3,
+                      localVadPreSpeechPadFrames: 1,
+                      localVadRedemptionFrames: 8,
+                    }
+                  })
+                }}
+                className="px-2 py-1 text-[10px] rounded text-muted-foreground hover:bg-muted flex items-center gap-1"
+              >
+                <RotateCcw size={10} />
+                {t('settings.vadTest.resetDefaults')}
+              </button>
+            </div>
+            {/* Positive threshold */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-muted-foreground">{t('settings.vadTest.positiveThreshold')}</label>
+                <span className="text-[10px] font-mono text-muted-foreground">{settings.audio.localVadPositiveThreshold.toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                min="0.1"
+                max="0.95"
+                step="0.05"
+                value={settings.audio.localVadPositiveThreshold}
+                onChange={(e) => updateSettings({ audio: { ...settings.audio, localVadPositiveThreshold: parseFloat(e.target.value) } })}
+                className="w-full h-1.5 accent-primary"
+              />
+              <p className="text-[10px] text-muted-foreground">{t('settings.vadTest.positiveThresholdDesc')}</p>
+            </div>
+            {/* Negative threshold */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-muted-foreground">{t('settings.vadTest.negativeThreshold')}</label>
+                <span className="text-[10px] font-mono text-muted-foreground">{settings.audio.localVadNegativeThreshold.toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                min="0.05"
+                max="0.9"
+                step="0.05"
+                value={settings.audio.localVadNegativeThreshold}
+                onChange={(e) => updateSettings({ audio: { ...settings.audio, localVadNegativeThreshold: parseFloat(e.target.value) } })}
+                className="w-full h-1.5 accent-primary"
+              />
+              <p className="text-[10px] text-muted-foreground">{t('settings.vadTest.negativeThresholdDesc')}</p>
+            </div>
+            {/* Min speech frames */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-muted-foreground">{t('settings.vadTest.minSpeechFrames')}</label>
+                <span className="text-[10px] font-mono text-muted-foreground">{settings.audio.localVadMinSpeechFrames}</span>
+              </div>
+              <input
+                type="range"
+                min="1"
+                max="10"
+                step="1"
+                value={settings.audio.localVadMinSpeechFrames}
+                onChange={(e) => updateSettings({ audio: { ...settings.audio, localVadMinSpeechFrames: parseInt(e.target.value) } })}
+                className="w-full h-1.5 accent-primary"
+              />
+              <p className="text-[10px] text-muted-foreground">{t('settings.vadTest.minSpeechFramesDesc')}</p>
+            </div>
+            {/* Pre-speech pad frames */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-muted-foreground">{t('settings.vadTest.preSpeechPadFrames')}</label>
+                <span className="text-[10px] font-mono text-muted-foreground">{settings.audio.localVadPreSpeechPadFrames}</span>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="10"
+                step="1"
+                value={settings.audio.localVadPreSpeechPadFrames}
+                onChange={(e) => updateSettings({ audio: { ...settings.audio, localVadPreSpeechPadFrames: parseInt(e.target.value) } })}
+                className="w-full h-1.5 accent-primary"
+              />
+              <p className="text-[10px] text-muted-foreground">{t('settings.vadTest.preSpeechPadFramesDesc')}</p>
+            </div>
+            {/* Redemption frames */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-muted-foreground">{t('settings.vadTest.redemptionFrames')}</label>
+                <span className="text-[10px] font-mono text-muted-foreground">{settings.audio.localVadRedemptionFrames}</span>
+              </div>
+              <input
+                type="range"
+                min="1"
+                max="20"
+                step="1"
+                value={settings.audio.localVadRedemptionFrames}
+                onChange={(e) => updateSettings({ audio: { ...settings.audio, localVadRedemptionFrames: parseInt(e.target.value) } })}
+                className="w-full h-1.5 accent-primary"
+              />
+              <p className="text-[10px] text-muted-foreground">{t('settings.vadTest.redemptionFramesDesc')}</p>
+            </div>
+            <p className="text-[10px] text-muted-foreground italic">
+              {settings.translation.translationMethod === 'localVadGemini' ?
+                '* Parameter changes apply on next VAD test start or meeting start.' :
+                '* These parameters only affect Local VAD + Gemini mode.'}
+            </p>
+          </div>
+        </Section>
+        )}
 
         {/* TTS Settings */}
         <Section title={t('settings.sections.tts')}>
