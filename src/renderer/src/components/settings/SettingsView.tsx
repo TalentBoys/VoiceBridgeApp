@@ -54,6 +54,9 @@ export function SettingsView() {
   const [recordedAudioBlob, setRecordedAudioBlob] = useState<Blob | null>(null)
   const [isRecording, setIsRecording] = useState(false)
   const [recordingDuration, setRecordingDuration] = useState(0)
+  const [cloneRecordDevice, setCloneRecordDevice] = useState('')
+  const [cloneRecordLevel, setCloneRecordLevel] = useState(0)
+  const cloneAnalyserRef = useRef<{ interval: ReturnType<typeof setInterval>; ctx: AudioContext } | null>(null)
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const audioChunksRef = useRef<Blob[]>([])
@@ -190,7 +193,39 @@ export function SettingsView() {
 
   const startRecording = useCallback(async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      // Resolve browser deviceId from app device name
+      let browserDeviceId = ''
+      const selectedDevice = cloneRecordDevice || settings.audio.inputDeviceId
+      if (isTauri() && selectedDevice) {
+        try {
+          const mediaDevices = await navigator.mediaDevices.enumerateDevices()
+          const audioInputs = mediaDevices.filter((d) => d.kind === 'audioinput')
+          const match = audioInputs.find((d) => d.label === selectedDevice)
+            || audioInputs.find((d) => d.label.includes(selectedDevice) || selectedDevice.includes(d.label))
+          if (match) browserDeviceId = match.deviceId
+        } catch { /* fallback to default */ }
+      }
+
+      const audioConstraints: MediaTrackConstraints = browserDeviceId
+        ? { deviceId: { exact: browserDeviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+        : { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints })
+
+      // Audio level metering
+      const levelCtx = new AudioContext()
+      const levelSource = levelCtx.createMediaStreamSource(stream)
+      const analyser = levelCtx.createAnalyser()
+      analyser.fftSize = 2048
+      levelSource.connect(analyser)
+      const levelData = new Float32Array(analyser.fftSize)
+      const levelInterval = setInterval(() => {
+        analyser.getFloatTimeDomainData(levelData)
+        let sum = 0
+        for (let i = 0; i < levelData.length; i++) sum += levelData[i] * levelData[i]
+        setCloneRecordLevel(Math.sqrt(sum / levelData.length))
+      }, 100)
+      cloneAnalyserRef.current = { interval: levelInterval, ctx: levelCtx }
+
       // Safari/WKWebView doesn't support webm — use mp4 (aac) if available
       const mimeType = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4'
         : MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm'
@@ -221,13 +256,19 @@ export function SettingsView() {
     } catch (err) {
       console.error('Failed to start recording:', err)
     }
-  }, [])
+  }, [cloneRecordDevice, settings.audio.inputDeviceId])
 
   const stopRecording = useCallback(() => {
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.stop()
     }
     setIsRecording(false)
+    setCloneRecordLevel(0)
+    if (cloneAnalyserRef.current) {
+      clearInterval(cloneAnalyserRef.current.interval)
+      cloneAnalyserRef.current.ctx.close().catch(() => {})
+      cloneAnalyserRef.current = null
+    }
     if (recordingTimerRef.current) {
       clearInterval(recordingTimerRef.current)
       recordingTimerRef.current = null
@@ -242,6 +283,7 @@ export function SettingsView() {
     try {
       const arrayBuffer = await recordedAudioBlob.arrayBuffer()
       const audioCtx = new AudioContext()
+      if (audioCtx.state === 'suspended') await audioCtx.resume()
       const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer)
       const source = audioCtx.createBufferSource()
       source.buffer = audioBuffer
@@ -1386,6 +1428,17 @@ export function SettingsView() {
                       </div>
                       <div className="space-y-1.5">
                         <label className="text-xs text-muted-foreground">{t('settings.tts.refAudio')}</label>
+                        <select
+                          value={cloneRecordDevice}
+                          onChange={(e) => setCloneRecordDevice(e.target.value)}
+                          className="input-field text-xs"
+                          disabled={isRecording}
+                        >
+                          <option value="">{settings.audio.inputDeviceId ? `${t('settings.audio.autoSelect')} (${settings.audio.inputDeviceId})` : t('settings.audio.autoSelect')}</option>
+                          {devices.filter((d) => !d.isVirtualDevice).map((d) => (
+                            <option key={d.deviceId} value={d.deviceId}>{d.label}</option>
+                          ))}
+                        </select>
                         <div className="flex items-center gap-2">
                           {!isRecording && !recordedAudioBlob && (
                             <button
@@ -1434,6 +1487,17 @@ export function SettingsView() {
                             </>
                           )}
                         </div>
+                        {isRecording && (
+                          <div className="h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div
+                              className="h-full rounded-full transition-all duration-75"
+                              style={{
+                                width: `${Math.min(cloneRecordLevel * 500, 100)}%`,
+                                backgroundColor: cloneRecordLevel > 0.05 ? '#22c55e' : cloneRecordLevel > 0.01 ? '#eab308' : '#6b7280',
+                              }}
+                            />
+                          </div>
+                        )}
                       </div>
                       <div className="flex items-center gap-2 pt-1">
                         <button

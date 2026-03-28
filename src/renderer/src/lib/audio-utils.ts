@@ -55,12 +55,22 @@ function writeString(view: DataView, offset: number, str: string) {
 /**
  * Encode a Float32Array of audio samples into a base64-encoded raw PCM16 LE string.
  * No WAV header — suitable for feeding directly into AudioRecorderState.write_chunk().
+ * Applies peak normalization to ~90% of full scale to ensure audible recordings.
  */
 export function encodePcm16Base64(samples: Float32Array): string {
+  // Find peak amplitude
+  let peak = 0
+  for (let i = 0; i < samples.length; i++) {
+    const abs = Math.abs(samples[i])
+    if (abs > peak) peak = abs
+  }
+  // Normalize to 90% of full scale (avoid clipping)
+  const gain = peak > 0.001 ? 0.9 / peak : 1
+
   const buffer = new ArrayBuffer(samples.length * 2)
   const view = new DataView(buffer)
   for (let i = 0; i < samples.length; i++) {
-    const s = Math.max(-1, Math.min(1, samples[i]))
+    const s = Math.max(-1, Math.min(1, samples[i] * gain))
     const val = s < 0 ? s * 0x8000 : s * 0x7FFF
     view.setInt16(i * 2, val, true)
   }
