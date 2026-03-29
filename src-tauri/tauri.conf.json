@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/nicedoc/tauri-schema/main/v2/tauri.conf.json",
   "productName": "VoiceBridge",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "identifier": "com.voicebridge.app",
   "build": {
     "frontendDist": "../dist",
