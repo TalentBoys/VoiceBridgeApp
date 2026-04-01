@@ -13,6 +13,28 @@ pub struct AppSettings {
     pub providers: ProviderSettings,
     pub api: ApiSettings,
     pub meeting: MeetingSettings,
+    #[serde(default)]
+    pub whisper: WhisperSettings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WhisperSettings {
+    /// Whisper model size: "tiny" or "base"
+    #[serde(default = "default_whisper_model")]
+    pub model: String,
+}
+
+fn default_whisper_model() -> String {
+    "base".to_string()
+}
+
+impl Default for WhisperSettings {
+    fn default() -> Self {
+        Self {
+            model: default_whisper_model(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -147,9 +169,19 @@ pub struct MeetingSettings {
     /// Whether to record meeting audio as WAV files.
     #[serde(default = "default_enable_recording")]
     pub enable_recording: bool,
+    /// Whether to capture a secondary microphone and mix into meeting audio.
+    #[serde(default = "default_enable_secondary_mic")]
+    pub enable_secondary_mic: bool,
+    /// cpal device name for the secondary microphone. Empty = none selected.
+    #[serde(default)]
+    pub secondary_mic_device_id: String,
 }
 
 fn default_enable_recording() -> bool {
+    true
+}
+
+fn default_enable_secondary_mic() -> bool {
     true
 }
 
@@ -204,7 +236,10 @@ impl Default for AppSettings {
                 data_directory: data_dir.to_string_lossy().to_string(),
                 recording_directory: String::new(),
                 enable_recording: true,
+                enable_secondary_mic: true,
+                secondary_mic_device_id: String::new(),
             },
+            whisper: WhisperSettings::default(),
         }
     }
 }

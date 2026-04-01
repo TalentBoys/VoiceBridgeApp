@@ -1,9 +1,14 @@
 import { useEffect } from 'react'
 import { MainLayout } from './components/layout/MainLayout'
 import { useSettingsStore } from './stores/settingsStore'
+import { useUpdateStore } from './stores/updateStore'
+import { useUpdater } from './hooks/useUpdater'
+import { UpdateDialog } from './components/ui/update-dialog'
 
 function App() {
   const { loadSettings, settings, loaded } = useSettingsStore()
+  const { status, version, notes, progress, dialogOpen, setDialogOpen } = useUpdateStore()
+  const { checkForUpdate, downloadAndInstall } = useUpdater()
 
   // Load settings on mount
   useEffect(() => {
@@ -31,7 +36,29 @@ function App() {
     }
   }, [settings.theme, loaded])
 
-  return <MainLayout />
+  // Check for updates after settings loaded
+  useEffect(() => {
+    if (!loaded) return
+    const timer = setTimeout(() => {
+      checkForUpdate()
+    }, 3000)
+    return () => clearTimeout(timer)
+  }, [loaded, checkForUpdate])
+
+  return (
+    <>
+      <MainLayout />
+      <UpdateDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        version={version}
+        notes={notes}
+        status={status}
+        progress={progress}
+        onUpdate={downloadAndInstall}
+      />
+    </>
+  )
 }
 
 export default App

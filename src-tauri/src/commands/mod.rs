@@ -8,3 +8,4 @@ pub mod realtime;
 pub mod settings;
 pub mod summary;
 pub mod tts;
+pub mod whisper;

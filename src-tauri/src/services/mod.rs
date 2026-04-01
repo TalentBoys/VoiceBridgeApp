@@ -1,5 +1,6 @@
 pub mod api_client;
 pub mod audio_input;
+pub mod audio_mixer;
 pub mod audio_output;
 pub mod audio_recorder;
 pub mod gemini_vad;
@@ -8,3 +9,4 @@ pub mod summary;
 pub mod transcription;
 pub mod translation;
 pub mod tts;
+pub mod whisper;

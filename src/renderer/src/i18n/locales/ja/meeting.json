@@ -41,6 +41,7 @@
   "selectDevice": "デバイスを選択",
   "refreshDevices": "デバイスを更新",
   "defaultMic": "システムデフォルトマイク",
+  "secondaryMic": "自分のマイク",
   "modeOn": "オン",
   "modeOff": "オフ",
   "connected": "接続済み",

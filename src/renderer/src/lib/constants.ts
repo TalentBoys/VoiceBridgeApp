@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
   translation: {
     sourceLanguage: 'en',
     targetLanguage: 'zh',
-    translationMethod: 'flash' as 'flash' | 'realtime' | 'localVadGemini',
+    translationMethod: 'flash' as 'flash' | 'realtime' | 'localVadGemini' | 'localWhisper',
     realtimePrompt: '',
     fallbackPrompt: '',
     contextCount: 1
@@ -41,7 +41,12 @@ export const DEFAULT_SETTINGS = {
     autoSave: true,
     dataDirectory: '',
     recordingDirectory: '',
-    enableRecording: true
+    enableRecording: true,
+    enableSecondaryMic: true,
+    secondaryMicDeviceId: ''
+  },
+  whisper: {
+    model: 'base' as 'tiny' | 'base'
   }
 }
 
@@ -80,6 +85,11 @@ export const TRANSLATION_MODELS = [
   { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite', recommended: false },
   { id: 'gpt-5', label: 'GPT-5', recommended: false },
   { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', recommended: false }
+]
+
+export const WHISPER_MODELS = [
+  { id: 'tiny' as const, label: 'Tiny (~75MB)', size: 75 },
+  { id: 'base' as const, label: 'Base (~142MB)', size: 142 },
 ]
 
 export const TTS_VOICES = [

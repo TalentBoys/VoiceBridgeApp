@@ -70,7 +70,7 @@ export interface AppSettings {
   translation: {
     sourceLanguage: string
     targetLanguage: string
-    translationMethod: 'flash' | 'realtime' | 'localVadGemini'
+    translationMethod: 'flash' | 'realtime' | 'localVadGemini' | 'localWhisper'
     realtimePrompt: string
     fallbackPrompt: string
     contextCount: number
@@ -94,6 +94,11 @@ export interface AppSettings {
     dataDirectory: string
     recordingDirectory: string
     enableRecording: boolean
+    enableSecondaryMic: boolean
+    secondaryMicDeviceId: string
+  }
+  whisper: {
+    model: 'tiny' | 'base'
   }
 }
 
@@ -127,7 +132,7 @@ export interface RealtimeAudioEvent {
 }
 
 // Navigation pages
-export type PageId = 'meeting' | 'transcribe' | 'archive' | 'settings'
+export type PageId = 'meeting' | 'transcribe' | 'archive' | 'settings' | 'about'
 
 export interface NavItem {
   id: PageId

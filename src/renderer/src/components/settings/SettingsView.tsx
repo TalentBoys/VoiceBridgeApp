@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, ChevronRight, ExternalLink, Eye, EyeOff, FolderOpen, Loader2, Mic, Play, Plus, RefreshCw, Square, RotateCcw, X, Activity } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Download, ExternalLink, Eye, EyeOff, FolderOpen, Loader2, Mic, Play, Plus, RefreshCw, Square, RotateCcw, Trash2, X, Activity } from 'lucide-react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useAudioDevices } from '../../hooks/useAudioDevices'
 import { useTranslation, type Locale } from '../../i18n'
 import { api, isTauri } from '../../lib/tauri-bridge'
-import { getOrtWasmConfig } from '../../lib/audio-utils'
+import { getOrtWasmConfig, encodeWavBase64 } from '../../lib/audio-utils'
 import {
   SUPPORTED_LANGUAGES,
   SUMMARY_MODELS,
   TRANSLATION_MODELS,
   TTS_VOICES,
+  WHISPER_MODELS,
   DEFAULT_REALTIME_PROMPT,
   DEFAULT_FALLBACK_PROMPT,
   DEFAULT_GEMINI_VAD_PROMPT
@@ -76,6 +77,29 @@ export function SettingsView() {
   const vadLogRef = useRef<HTMLPreElement | null>(null)
   const [vadTestSpeechProb, setVadTestSpeechProb] = useState(0)
 
+  // Whisper test state (extends VAD test when in localWhisper mode)
+  const isWhisperMode = settings.translation.translationMethod === 'localWhisper'
+  const [whisperModelExists, setWhisperModelExists] = useState(false)
+  const whisperTranscribingRef = useRef(false)
+  const whisperModelLoadedRef = useRef(false)
+  const whisperUnsubsRef = useRef<Array<() => void>>([])
+
+  // Check whisper model status when in whisper mode
+  useEffect(() => {
+    if (!isWhisperMode) return
+    const model = settings.whisper?.model || 'base'
+    const checkModel = () => {
+      api.whisper.checkModel(model)
+        .then(({ exists }) => setWhisperModelExists(exists))
+        .catch(() => setWhisperModelExists(false))
+    }
+    checkModel()
+    // Re-check when a model is downloaded or deleted
+    const unsub1 = api.whisper.onDownloadDone(() => checkModel())
+    const unsub2 = api.whisper.onDownloadError(() => checkModel())
+    return () => { unsub1(); unsub2() }
+  }, [isWhisperMode, settings.whisper?.model])
+
   useEffect(() => {
     if (!loaded) {
       loadSettings()
@@ -93,7 +117,7 @@ export function SettingsView() {
 
   // Cleanup VAD test on unmount or when switching away from localVadGemini
   useEffect(() => {
-    if (settings.translation.translationMethod !== 'localVadGemini' && vadTestRunning) {
+    if (settings.translation.translationMethod !== 'localVadGemini' && settings.translation.translationMethod !== 'localWhisper' && vadTestRunning) {
       handleVadTestStop()
     }
   }, [settings.translation.translationMethod])
@@ -115,6 +139,14 @@ export function SettingsView() {
       vadNativeUnsubsRef.current.forEach((fn) => fn())
       vadNativeUnsubsRef.current = []
       vadStoppedRef.current = true
+      // Whisper cleanup
+      whisperUnsubsRef.current.forEach((fn) => fn())
+      whisperUnsubsRef.current = []
+      whisperModelLoadedRef.current = false
+      whisperTranscribingRef.current = false
+      if (isTauri()) {
+        api.whisper.stop('whisper-test').catch(() => {})
+      }
     }
   }, [])
 
@@ -492,6 +524,19 @@ export function SettingsView() {
           const durationMs = Math.round((audio.length / 16000) * 1000)
           vadLog(`✂ ${t('settings.vadTest.speechEnd')} #${segCount}: ${audio.length} ${t('settings.vadTest.samples')}, ${t('settings.vadTest.duration')}=${durationMs}ms`)
           setVadSegmentCount(segCount)
+
+          // Whisper transcription when in localWhisper mode
+          if (whisperModelLoadedRef.current && !whisperTranscribingRef.current) {
+            whisperTranscribingRef.current = true
+            vadLog(`⏳ ${t('settings.whisperTest.transcribing')}`)
+            const wavBase64 = encodeWavBase64(audio, 16000)
+            const srcLang = settings.translation.sourceLanguage
+            api.whisper.transcribe('whisper-test', wavBase64, srcLang)
+              .catch((err: unknown) => {
+                vadLog(`Whisper ERROR: ${err instanceof Error ? err.message : String(err)}`)
+                whisperTranscribingRef.current = false
+              })
+          }
         },
       })
 
@@ -499,6 +544,32 @@ export function SettingsView() {
       vadRef.current = vad
       setVadTestRunning(true)
       vadLog('MicVAD started. Listening for speech...')
+
+      // Load whisper model when in localWhisper mode
+      if (isWhisperMode) {
+        vadLog(t('settings.whisperTest.modelLoading'))
+        try {
+          await api.whisper.start('whisper-test')
+          whisperModelLoadedRef.current = true
+          vadLog(t('settings.whisperTest.modelLoaded'))
+        } catch (err) {
+          vadLog(`Whisper ERROR: ${err instanceof Error ? err.message : String(err)}`)
+          whisperModelLoadedRef.current = false
+        }
+
+        // Subscribe to whisper events
+        const unsub1 = api.whisper.onTranscript('whisper-test', ({ text }) => {
+          vadLog(`📝 ${t('settings.whisperTest.transcriptResult')}: "${text}"`)
+        })
+        const unsub2 = api.whisper.onDone('whisper-test', () => {
+          whisperTranscribingRef.current = false
+        })
+        const unsub3 = api.whisper.onError('whisper-test', ({ error }) => {
+          whisperTranscribingRef.current = false
+          vadLog(`Whisper ERROR: ${error}`)
+        })
+        whisperUnsubsRef.current = [unsub1, unsub2, unsub3]
+      }
     } catch (err) {
       vadLog(`ERROR: ${err instanceof Error ? err.message : String(err)}`)
       setVadTestRunning(false)
@@ -527,6 +598,16 @@ export function SettingsView() {
     vadNativeUnsubsRef.current = []
     if (isTauri()) {
       try { await api.geminiVad.stopNativeStream('vad-test') } catch { /* ignore */ }
+    }
+    // Whisper cleanup
+    whisperUnsubsRef.current.forEach((fn) => fn())
+    whisperUnsubsRef.current = []
+    if (whisperModelLoadedRef.current) {
+      whisperModelLoadedRef.current = false
+      whisperTranscribingRef.current = false
+      if (isTauri()) {
+        try { await api.whisper.stop('whisper-test') } catch { /* ignore */ }
+      }
     }
     vadLog('VAD test stopped.')
   }
@@ -647,7 +728,7 @@ export function SettingsView() {
               value={settings.translation.translationMethod || 'flash'}
               onChange={(e) =>
                 updateSettings({
-                  translation: { ...settings.translation, translationMethod: e.target.value as 'flash' | 'realtime' | 'localVadGemini' }
+                  translation: { ...settings.translation, translationMethod: e.target.value as 'flash' | 'realtime' | 'localVadGemini' | 'localWhisper' }
                 })
               }
               className="input-field"
@@ -655,6 +736,7 @@ export function SettingsView() {
               <option value="flash">{t('settings.translation.methodFlash')}</option>
               <option value="realtime">{t('settings.translation.methodRealtime')}</option>
               <option value="localVadGemini">{t('settings.translation.methodLocalVadGemini')}</option>
+              <option value="localWhisper">{t('settings.translation.methodLocalWhisper')}</option>
             </select>
             <p className="text-xs text-muted-foreground mt-1">
               {t('settings.translation.translationMethodDesc')}
@@ -662,10 +744,15 @@ export function SettingsView() {
           </Field>
         </Section>
 
+        {/* Whisper Model — only in localWhisper mode */}
+        {settings.translation.translationMethod === 'localWhisper' && (
+        <WhisperModelSection settings={settings} updateSettings={updateSettings} t={t} />
+        )}
+
         {/* API Settings */}
         <Section title={t('settings.sections.api')}>
           {/* Warning banners */}
-          {!settings.api.realtimeUrl && settings.translation.translationMethod !== 'localVadGemini' && (
+          {!settings.api.realtimeUrl && settings.translation.translationMethod !== 'localVadGemini' && settings.translation.translationMethod !== 'localWhisper' && (
             <div className="rounded-md border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-600 dark:text-red-400">
               {t('settings.api.warningRealtimeMissing')}
             </div>
@@ -681,8 +768,8 @@ export function SettingsView() {
             </div>
           )}
 
-          {/* 1. Realtime API — hidden in localVadGemini mode */}
-          {settings.translation.translationMethod !== 'localVadGemini' && (
+          {/* 1. Realtime API — hidden in localVadGemini and localWhisper modes */}
+          {settings.translation.translationMethod !== 'localVadGemini' && settings.translation.translationMethod !== 'localWhisper' && (
           <ApiEndpointGroup
             label={t('settings.api.realtimeUrl')}
             desc={t('settings.api.realtimeUrlDesc')}
@@ -809,7 +896,7 @@ export function SettingsView() {
               {t('settings.translation.contextCountDesc')}
             </p>
           </Field>
-          {settings.translation.translationMethod !== 'localVadGemini' && (
+          {settings.translation.translationMethod !== 'localVadGemini' && settings.translation.translationMethod !== 'localWhisper' && (
           <Field label={t('settings.translation.realtimePrompt')}>
             <textarea
               value={settings.translation.realtimePrompt}
@@ -1030,8 +1117,8 @@ export function SettingsView() {
               {t('settings.audio.noiseGateDesc')}
             </p>
           </Field>
-          {/* Realtime server VAD settings — hidden in localVadGemini mode */}
-          {settings.translation.translationMethod !== 'localVadGemini' && (<>
+          {/* Realtime server VAD settings — hidden in VAD-based modes */}
+          {settings.translation.translationMethod !== 'localVadGemini' && settings.translation.translationMethod !== 'localWhisper' && (<>
           <Field label={t('settings.audio.silenceDuration')}>
             <div className="flex items-center gap-3">
               <input
@@ -1081,10 +1168,16 @@ export function SettingsView() {
           </>)}
         </Section>
 
-        {/* Local VAD Test — only in localVadGemini mode */}
-        {settings.translation.translationMethod === 'localVadGemini' && (
-        <Section title={t('settings.sections.vadTest')}>
-          <p className="text-xs text-muted-foreground -mt-2">{t('settings.vadTest.desc')}</p>
+        {/* Local VAD Test — shown in VAD-based modes */}
+        {(settings.translation.translationMethod === 'localVadGemini' || settings.translation.translationMethod === 'localWhisper') && (
+        <div id="vad-whisper-test">
+        <Section title={isWhisperMode ? `${t('settings.sections.vadTest')} + Whisper` : t('settings.sections.vadTest')}>
+          <p className="text-xs text-muted-foreground -mt-2">{isWhisperMode ? t('settings.whisperTest.desc') : t('settings.vadTest.desc')}</p>
+          {isWhisperMode && !whisperModelExists && (
+            <div className="rounded-md border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-xs text-yellow-700 dark:text-yellow-400">
+              {t('settings.whisperTest.modelNotDownloaded')}
+            </div>
+          )}
           <Field label={t('settings.vadTest.device')}>
             <div className="flex items-center gap-2">
               <select
@@ -1161,7 +1254,8 @@ export function SettingsView() {
             {!vadTestRunning ? (
               <button
                 onClick={handleVadTestStart}
-                className="px-3 py-1.5 text-xs rounded-md bg-primary text-primary-foreground hover:bg-primary/90 flex items-center gap-1.5"
+                disabled={isWhisperMode && !whisperModelExists}
+                className="px-3 py-1.5 text-xs rounded-md bg-primary text-primary-foreground hover:bg-primary/90 flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Activity size={12} />
                 {t('settings.vadTest.start')}
@@ -1313,15 +1407,14 @@ export function SettingsView() {
               <p className="text-[10px] text-muted-foreground">{t('settings.vadTest.redemptionFramesDesc')}</p>
             </div>
             <p className="text-[10px] text-muted-foreground italic">
-              {settings.translation.translationMethod === 'localVadGemini' ?
+              {(settings.translation.translationMethod === 'localVadGemini' || settings.translation.translationMethod === 'localWhisper') ?
                 '* Parameter changes apply on next VAD test start or meeting start.' :
-                '* These parameters only affect Local VAD + Gemini mode.'}
+                '* These parameters only affect Local VAD modes.'}
             </p>
           </div>
         </Section>
+        </div>
         )}
-
-        {/* TTS Settings */}
         <Section title={t('settings.sections.tts')}>
           <Field label={t('settings.api.ttsUrl')}>
             <input
@@ -1702,6 +1795,178 @@ export function SettingsView() {
         </Section>
       </div>
     </div>
+  )
+}
+
+function WhisperModelSection({ settings, updateSettings, t }: {
+  settings: ReturnType<typeof useSettingsStore.getState>['settings']
+  updateSettings: ReturnType<typeof useSettingsStore.getState>['updateSettings']
+  t: (key: string) => string
+}) {
+  const [modelStatus, setModelStatus] = useState<Record<string, { exists: boolean; size: number }>>({})
+  const [downloading, setDownloading] = useState<string | null>(null)
+  const [downloadProgress, setDownloadProgress] = useState(0)
+  const [downloadError, setDownloadError] = useState<string | null>(null)
+
+  const selectedModel = settings.whisper?.model || 'base'
+
+  // Check model status on mount and when model changes
+  useEffect(() => {
+    const checkAll = async () => {
+      const status: Record<string, { exists: boolean; size: number }> = {}
+      for (const m of WHISPER_MODELS) {
+        try {
+          const result = await api.whisper.checkModel(m.id)
+          status[m.id] = result
+        } catch {
+          status[m.id] = { exists: false, size: 0 }
+        }
+      }
+      setModelStatus(status)
+    }
+    checkAll()
+  }, [])
+
+  // Listen for download events
+  useEffect(() => {
+    const unsubs: Array<() => void> = []
+    unsubs.push(
+      api.whisper.onDownloadProgress(({ percent }) => {
+        setDownloadProgress(percent)
+      })
+    )
+    unsubs.push(
+      api.whisper.onDownloadDone(({ model, size }) => {
+        setDownloading(null)
+        setDownloadProgress(0)
+        setModelStatus((prev) => ({ ...prev, [model]: { exists: true, size } }))
+      })
+    )
+    unsubs.push(
+      api.whisper.onDownloadError(({ error }) => {
+        console.error('Model download error:', error)
+        setDownloading(null)
+        setDownloadProgress(0)
+        setDownloadError(error)
+      })
+    )
+    return () => unsubs.forEach((fn) => fn())
+  }, [])
+
+  const handleDownload = async (model: string) => {
+    setDownloading(model)
+    setDownloadProgress(0)
+    setDownloadError(null)
+    try {
+      await api.whisper.downloadModel(model)
+    } catch (e) {
+      console.error('Download failed:', e)
+      setDownloading(null)
+      setDownloadError(String(e))
+    }
+  }
+
+  const handleDelete = async (model: string) => {
+    try {
+      await api.whisper.deleteModel(model)
+      setModelStatus((prev) => ({ ...prev, [model]: { exists: false, size: 0 } }))
+    } catch (e) {
+      console.error('Delete failed:', e)
+    }
+  }
+
+  return (
+    <Section title={t('settings.sections.whisperModel')}>
+      <Field label={t('settings.whisper.model')}>
+        <select
+          value={selectedModel}
+          onChange={(e) =>
+            updateSettings({
+              whisper: { ...settings.whisper, model: e.target.value as 'tiny' | 'base' }
+            })
+          }
+          className="input-field"
+        >
+          {WHISPER_MODELS.map((m) => (
+            <option key={m.id} value={m.id}>{m.label}</option>
+          ))}
+        </select>
+        <p className="text-xs text-muted-foreground mt-1">
+          {t('settings.whisper.modelDesc')}
+        </p>
+      </Field>
+
+      {/* Model download status for each model */}
+      <div className="space-y-2">
+        {WHISPER_MODELS.map((m) => {
+          const status = modelStatus[m.id]
+          const isDownloading = downloading === m.id
+          return (
+            <div key={m.id} className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-medium">{m.label}</span>
+                {status?.exists ? (
+                  <span className="text-xs text-green-600 dark:text-green-400 flex items-center gap-1">
+                    <Check size={12} />
+                    {t('settings.whisper.downloaded')} ({(status.size / 1024 / 1024).toFixed(0)}MB)
+                  </span>
+                ) : (
+                  <span className="text-xs text-muted-foreground">
+                    {t('settings.whisper.notDownloaded')}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {isDownloading ? (
+                  <div className="flex items-center gap-2">
+                    <div className="w-24 h-1.5 bg-muted rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-primary rounded-full transition-all duration-300"
+                        style={{ width: `${downloadProgress}%` }}
+                      />
+                    </div>
+                    <span className="text-xs text-muted-foreground w-8">{downloadProgress}%</span>
+                    <Loader2 size={14} className="animate-spin text-primary" />
+                  </div>
+                ) : status?.exists ? (
+                  <button
+                    onClick={() => handleDelete(m.id)}
+                    className="flex items-center gap-1 px-2 py-1 text-xs rounded border border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/10 transition-colors"
+                  >
+                    <Trash2 size={12} />
+                    {t('settings.whisper.delete')}
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => handleDownload(m.id)}
+                    disabled={downloading !== null}
+                    className="flex items-center gap-1 px-2 py-1 text-xs rounded border border-primary/30 text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
+                  >
+                    <Download size={12} />
+                    {t('settings.whisper.download')}
+                  </button>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      {downloadError && (
+        <p className="text-xs text-red-600 dark:text-red-400 mt-1 break-all">{downloadError}</p>
+      )}
+      {modelStatus[selectedModel]?.exists && (
+        <button
+          onClick={() => {
+            const el = document.getElementById('vad-whisper-test')
+            if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+          }}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md border border-primary/30 text-primary hover:bg-primary/10 transition-colors"
+        >
+          <Activity size={12} />
+          {t('settings.whisper.testModel')}
+        </button>
+      )}
+    </Section>
   )
 }
 

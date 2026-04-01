@@ -41,6 +41,7 @@
   "selectDevice": "选择设备",
   "refreshDevices": "刷新设备",
   "defaultMic": "系统默认麦克风",
+  "secondaryMic": "我的麦克风",
   "modeOn": "已开启",
   "modeOff": "已关闭",
   "connected": "已连接",

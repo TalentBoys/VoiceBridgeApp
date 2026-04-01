@@ -41,6 +41,7 @@
   "selectDevice": "Select Device",
   "refreshDevices": "Refresh Devices",
   "defaultMic": "System Default Mic",
+  "secondaryMic": "My Mic",
   "modeOn": "On",
   "modeOff": "Off",
   "connected": "Connected",

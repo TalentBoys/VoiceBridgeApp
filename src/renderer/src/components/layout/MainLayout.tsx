@@ -5,6 +5,7 @@ import { MeetingView } from '../meeting/MeetingView'
 import { TranscribeView } from '../learning/TranscribeView'
 import { ArchiveView } from '../archive/ArchiveView'
 import { SettingsView } from '../settings/SettingsView'
+import { AboutView } from '../about/AboutView'
 
 export function MainLayout() {
   const { currentPage } = useAppStore()
@@ -26,6 +27,9 @@ export function MainLayout() {
           </div>
           <div className={currentPage === 'settings' ? 'h-full overflow-auto' : 'hidden'}>
             <SettingsView />
+          </div>
+          <div className={currentPage === 'about' ? 'h-full overflow-auto' : 'hidden'}>
+            <AboutView />
           </div>
         </main>
       </div>

@@ -10,7 +10,8 @@ import type { MeetingSessionId } from '../types'
 const VIRTUAL_DEVICE_PATTERN = /blackhole|loopback|soundflower|zoomaudio|teams audio/i
 
 interface UseGeminiVadOptions {
-  sessionId: MeetingSessionId
+  sessionId: string
+  targetSessionId?: MeetingSessionId
   sourceLanguage: string
   targetLanguage: string
   deviceId: string
@@ -37,6 +38,7 @@ export function useGeminiVad(options: UseGeminiVadOptions) {
     startTimeRef,
     accumulatedPauseRef,
   } = options
+  const storeSessionId = options.targetSessionId ?? sessionId as MeetingSessionId
 
   const settings = useSettingsStore.getState().settings
 
@@ -79,10 +81,10 @@ export function useGeminiVad(options: UseGeminiVadOptions) {
       originalText: '',
       translatedText: '',
       sourceLanguage: sourceLangRef.current,
-      source: sessionId as 'meeting' | 'interpretation',
+      source: storeSessionId as 'meeting' | 'interpretation',
     }
-    addEntry(sessionId, entry)
-    api.meeting.addEntry(entry, sessionId)
+    addEntry(storeSessionId, entry)
+    api.meeting.addEntry(entry, storeSessionId)
 
     // Send to Rust for Gemini streaming
     api.geminiVad.streamTranscribe(
@@ -112,10 +114,10 @@ export function useGeminiVad(options: UseGeminiVadOptions) {
           if (entryId) {
             // Update original text in store
             const state = useMeetingStore.getState()
-            const entry = state.sessions[sessionId].entries.find((e) => e.id === entryId)
+            const entry = state.sessions[storeSessionId].entries.find((e) => e.id === entryId)
             if (entry && !entry.originalText) {
               // Set original text via direct store update
-              useMeetingStore.getState().sessions[sessionId].entries.forEach((e) => {
+              useMeetingStore.getState().sessions[storeSessionId].entries.forEach((e) => {
                 if (e.id === entryId && !e.originalText) {
                   e.originalText = origMatch[1].trim()
                 }
@@ -126,7 +128,7 @@ export function useGeminiVad(options: UseGeminiVadOptions) {
         // Show streaming translation text
         const transMatch = accumulated.match(/\[Translation\]:\s*(.*)$/)
         if (transMatch) {
-          appendTranslationDelta(sessionId, text, currentEntryIdRef.current)
+          appendTranslationDelta(storeSessionId, text, currentEntryIdRef.current)
         }
       })
     )
@@ -138,20 +140,20 @@ export function useGeminiVad(options: UseGeminiVadOptions) {
           if (original && original !== '[Empty]') {
             // Update original text
             const state = useMeetingStore.getState()
-            const entries = state.sessions[sessionId].entries
+            const entries = state.sessions[storeSessionId].entries
             const entry = entries.find((e) => e.id === entryId)
             if (entry) {
               entry.originalText = original
             }
             // Finalize translation
-            finalizeTranslation(sessionId, translation, entryId)
-            api.meeting.updateLastEntry({ translatedText: translation, entryId, sessionId })
+            finalizeTranslation(storeSessionId, translation, entryId)
+            api.meeting.updateLastEntry({ translatedText: translation, entryId, sessionId: storeSessionId })
             // Also update original text on disk
-            api.meeting.updateLastEntry({ originalText: original, entryId, sessionId })
+            api.meeting.updateLastEntry({ originalText: original, entryId, sessionId: storeSessionId })
           } else {
             // Empty/no speech — remove the placeholder entry
             const state = useMeetingStore.getState()
-            const entries = state.sessions[sessionId].entries
+            const entries = state.sessions[storeSessionId].entries
             const idx = entries.findIndex((e) => e.id === entryId)
             if (idx !== -1) {
               entries.splice(idx, 1)
@@ -371,13 +373,13 @@ export function useGeminiVad(options: UseGeminiVadOptions) {
                 let remaining = silenceSamples
                 while (remaining > 0) {
                   const n = Math.min(remaining, CHUNK)
-                  api.meeting.writeRecorderChunk(sessionId, encodeSilencePcm16Base64(n)).catch(() => {})
+                  api.meeting.writeRecorderChunk(storeSessionId, encodeSilencePcm16Base64(n)).catch(() => {})
                   remaining -= n
                 }
                 recorderSamplesRef.current += silenceSamples
               }
 
-              api.meeting.writeRecorderChunk(sessionId, encodePcm16Base64(speechSamples)).catch(() => {})
+              api.meeting.writeRecorderChunk(storeSessionId, encodePcm16Base64(speechSamples)).catch(() => {})
               recorderSamplesRef.current += speechSamples.length
             } catch (e) {
               console.error(`[useGeminiVad:${sessionId}] recorder write error:`, e)
@@ -395,14 +397,14 @@ export function useGeminiVad(options: UseGeminiVadOptions) {
       await api.geminiVad.start(sessionId)
       console.log(`[useGeminiVad:${sessionId}] Gemini session started`)
 
-      setSessionState(sessionId, 'connected')
+      setSessionState(storeSessionId, 'connected')
       setIsActive(true)
       console.log(`[useGeminiVad:${sessionId}] Fully connected`)
     } catch (err) {
       console.error(`[useGeminiVad:${sessionId}] start() FAILED:`, err)
       // Still mark as connected so the user can see it attempted
       // and clean up on stop
-      setSessionState(sessionId, 'error')
+      setSessionState(storeSessionId, 'error')
       throw err
     }
   }, [sessionId, deviceId, onAudioLevel, processQueue, startTimeRef, accumulatedPauseRef, setSessionState])
@@ -444,9 +446,9 @@ export function useGeminiVad(options: UseGeminiVadOptions) {
       await api.geminiVad.stop(sessionId)
     } catch { /* ignore */ }
 
-    setSessionState(sessionId, 'disconnected')
+    setSessionState(storeSessionId, 'disconnected')
     setIsActive(false)
-  }, [sessionId, setSessionState])
+  }, [sessionId, storeSessionId, setSessionState])
 
   const setMuted = useCallback((muted: boolean) => {
     mutedRef.current = muted

@@ -3,10 +3,12 @@ import {
   FileAudio,
   Archive,
   Settings,
+  Info,
   type LucideIcon
 } from 'lucide-react'
 import { useAppStore } from '../../stores/appStore'
 import { useMeetingStore } from '../../stores/meetingStore'
+import { useUpdateStore } from '../../stores/updateStore'
 import { useTranslation } from '../../i18n'
 import type { PageId } from '../../types'
 import { cn } from '../../lib/utils'
@@ -21,12 +23,15 @@ const navItems: NavItemConfig[] = [
   { id: 'meeting', labelKey: 'common.nav.meeting', icon: Languages },
   { id: 'transcribe', labelKey: 'common.nav.learning', icon: FileAudio },
   { id: 'archive', labelKey: 'common.nav.archive', icon: Archive },
-  { id: 'settings', labelKey: 'common.nav.settings', icon: Settings }
+  { id: 'settings', labelKey: 'common.nav.settings', icon: Settings },
+  { id: 'about', labelKey: 'common.nav.about', icon: Info }
 ]
 
 export function Sidebar() {
   const { currentPage, setCurrentPage, sidebarCollapsed } = useAppStore()
   const isMeetingActive = useMeetingStore((s) => s.currentMeeting !== null)
+  const { status: updateStatus, setDialogOpen } = useUpdateStore()
+  const updateAvailable = updateStatus === 'available'
   const { t } = useTranslation()
 
   return (
@@ -51,8 +56,8 @@ export function Sidebar() {
         {navItems.map((item) => {
           const Icon = item.icon
           const isActive = currentPage === item.id
-          // Disable non-meeting tabs during active meeting
-          const isDisabled = isMeetingActive && item.id !== 'meeting'
+          // Disable non-meeting tabs during active meeting (except about)
+          const isDisabled = isMeetingActive && item.id !== 'meeting' && item.id !== 'about'
 
           return (
             <button
@@ -105,7 +110,18 @@ export function Sidebar() {
           </div>
         )}
         <div className="text-center">
-          <span className="text-[10px] text-muted-foreground/60">v{__APP_VERSION__}</span>
+          <button
+            onClick={() => updateAvailable && setDialogOpen(true)}
+            className={cn(
+              "text-[10px] text-muted-foreground/60",
+              updateAvailable && "text-emerald-500 cursor-pointer hover:text-emerald-400"
+            )}
+          >
+            v{__APP_VERSION__}
+            {updateAvailable && (
+              <span className="ml-1 inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            )}
+          </button>
         </div>
       </div>
     </div>

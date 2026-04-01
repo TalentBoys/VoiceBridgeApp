@@ -10,7 +10,8 @@
     "recording": "録音設定",
     "appearance": "外観",
     "language": "言語",
-    "vadTest": "ローカル VAD テスト"
+    "vadTest": "ローカル VAD テスト",
+    "whisperModel": "Whisper モデル"
   },
   "api": {
     "realtimeUrl": "リアルタイム API URL",
@@ -63,6 +64,8 @@
     "methodRealtime": "All by GPT Realtime",
     "methodLocalVadGemini": "ローカルVAD + Gemini",
     "methodLocalVadGeminiDesc": "ローカル音声活動検出とGeminiによる文字起こし+翻訳。GPT Realtime WebSocket不要。",
+    "methodLocalWhisper": "ローカルWhisper + 翻訳API",
+    "methodLocalWhisperDesc": "ローカルwhisper.cppで文字起こし（オフライン）+ 高速翻訳APIで翻訳。先にモデルをダウンロードしてください。",
     "fallbackModel": "Flash翻訳モデル",
     "fallbackModelDesc": "Flash翻訳に使用するChat APIモデル（またはRealtimeタイムアウト時のフォールバック）",
     "realtimePrompt": "リアルタイム翻訳プロンプト",
@@ -198,5 +201,23 @@
       "en": "English",
       "ja": "日本語"
     }
+  },
+  "whisper": {
+    "model": "モデルサイズ",
+    "modelDesc": "Tinyは高速ですが精度が低めです。Baseはほとんどの言語でより良い精度を提供します。",
+    "download": "ダウンロード",
+    "delete": "削除",
+    "downloading": "ダウンロード中...",
+    "downloaded": "ダウンロード済み",
+    "notDownloaded": "未ダウンロード",
+    "testModel": "Whisper モデルをテスト"
+  },
+  "whisperTest": {
+    "desc": "ローカルVADとWhisper文字起こしのテストです。マイクに向かって話し、リアルタイムの文字起こし結果を確認してください。",
+    "transcribing": "文字起こし中...",
+    "transcriptResult": "文字起こし結果",
+    "modelLoading": "Whisperモデルを読み込み中...",
+    "modelLoaded": "Whisperモデル読み込み完了",
+    "modelNotDownloaded": "選択されたWhisperモデルがダウンロードされていません。上のWhisperモデルセクションでダウンロードしてください。"
   }
 }

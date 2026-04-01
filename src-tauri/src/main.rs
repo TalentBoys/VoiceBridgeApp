@@ -13,6 +13,7 @@ use services::realtime::RealtimeState;
 use services::gemini_vad::GeminiVadState;
 use services::audio_output::AudioOutputState;
 use services::audio_recorder::AudioRecorderState;
+use services::whisper::WhisperState;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -24,6 +25,12 @@ fn main() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .setup(|app| {
+            #[cfg(desktop)]
+            app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+            Ok(())
+        })
         .manage(SettingsState::new())
         .manage(MeetingStoreState::new())
         .manage(LearningStoreState::new())
@@ -31,6 +38,7 @@ fn main() {
         .manage(GeminiVadState::new())
         .manage(AudioOutputState::new())
         .manage(AudioRecorderState::new())
+        .manage(WhisperState::new())
         .invoke_handler(tauri::generate_handler![
             // Settings
             commands::settings::settings_get_all,
@@ -66,6 +74,9 @@ fn main() {
             commands::realtime::realtime_stop_native_capture,
             commands::realtime::realtime_set_native_capture_muted,
             commands::realtime::realtime_native_capture_active,
+            commands::realtime::start_secondary_mic,
+            commands::realtime::stop_secondary_mic,
+            commands::realtime::set_secondary_mic_muted,
             // Gemini VAD
             commands::gemini_vad::gemini_vad_start,
             commands::gemini_vad::gemini_vad_stop,
@@ -100,6 +111,13 @@ fn main() {
             commands::api_test::api_test_fast_translation,
             commands::api_test::api_test_summary,
             commands::api_test::api_list_models,
+            // Whisper (local transcription)
+            commands::whisper::whisper_check_model,
+            commands::whisper::whisper_download_model,
+            commands::whisper::whisper_delete_model,
+            commands::whisper::whisper_start,
+            commands::whisper::whisper_stop,
+            commands::whisper::whisper_transcribe,
         ])
         .run(tauri::generate_context!())
         .expect("error while running VoiceBridge");

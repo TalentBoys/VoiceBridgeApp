@@ -10,7 +10,8 @@
     "recording": "录音设置",
     "appearance": "外观",
     "language": "语言",
-    "vadTest": "本地 VAD 测试"
+    "vadTest": "本地 VAD 测试",
+    "whisperModel": "Whisper 模型"
   },
   "api": {
     "realtimeUrl": "实时 API 地址",
@@ -63,6 +64,8 @@
     "methodRealtime": "All by GPT Realtime",
     "methodLocalVadGemini": "本地 VAD + Gemini",
     "methodLocalVadGeminiDesc": "使用本地语音活动检测和 Gemini 进行转录+翻译。无需 GPT Realtime WebSocket。",
+    "methodLocalWhisper": "本地 Whisper + 翻译 API",
+    "methodLocalWhisperDesc": "使用本地 whisper.cpp 转录（离线）+ 快速翻译 API 进行翻译。需先下载模型。",
     "fallbackModel": "Flash 翻译模型",
     "fallbackModelDesc": "用于 Flash 翻译的 Chat API 模型（或 Realtime 超时时的备用模型）",
     "realtimePrompt": "实时翻译提示词",
@@ -198,5 +201,23 @@
       "en": "English",
       "ja": "日本語"
     }
+  },
+  "whisper": {
+    "model": "模型大小",
+    "modelDesc": "Tiny 速度更快但准确率较低。Base 对大多数语言提供更好的准确率。",
+    "download": "下载",
+    "delete": "删除",
+    "downloading": "下载中...",
+    "downloaded": "已下载",
+    "notDownloaded": "未下载",
+    "testModel": "测试 Whisper 模型"
+  },
+  "whisperTest": {
+    "desc": "测试本地 VAD 和 Whisper 转录。对着麦克风说话，查看实时转录结果。",
+    "transcribing": "转录中...",
+    "transcriptResult": "转录结果",
+    "modelLoading": "正在加载 Whisper 模型...",
+    "modelLoaded": "Whisper 模型已加载",
+    "modelNotDownloaded": "选中的 Whisper 模型尚未下载，请在上方「Whisper 模型」部分下载。"
   }
 }

@@ -223,6 +223,8 @@ pub fn recorder_write_chunk(
     base64_audio: String,
     audio_recorder: State<'_, AudioRecorderState>,
 ) -> Result<(), String> {
-    audio_recorder.write_chunk(&session_id, &base64_audio);
+    // Mix with secondary mic if active for this session
+    let mixed = crate::services::audio_mixer::mix_with_secondary(&session_id, &base64_audio);
+    audio_recorder.write_chunk(&session_id, &mixed);
     Ok(())
 }

@@ -262,9 +262,11 @@ pub async fn send_audio_chunk(
     audio_recorder: &AudioRecorderState,
     base64_audio: &str,
 ) -> Result<(), String> {
-    // Record audio for whichever session has an active recording.
-    // Each session writes to its own WAV file (keyed by session_id).
-    audio_recorder.write_chunk(session_id, base64_audio);
+    // Mix with secondary mic if active for this session
+    let mixed_audio = super::audio_mixer::mix_with_secondary(session_id, base64_audio);
+
+    // Record the mixed audio
+    audio_recorder.write_chunk(session_id, &mixed_audio);
 
     let mut guard = realtime_state.0.lock().await;
     if let Some(ref mut session) = guard.get_mut(session_id) {
@@ -272,11 +274,11 @@ pub async fn send_audio_chunk(
             if let Some(ref mut tx) = session.tx {
                 session.audio_chunk_count += 1;
                 if session.audio_chunk_count <= 3 || session.audio_chunk_count % 100 == 0 {
-                    log::info!("[{}] send_audio_chunk #{} (len={})", session_id, session.audio_chunk_count, base64_audio.len());
+                    log::info!("[{}] send_audio_chunk #{} (len={})", session_id, session.audio_chunk_count, mixed_audio.len());
                 }
                 let event = serde_json::json!({
                     "type": "input_audio_buffer.append",
-                    "audio": base64_audio
+                    "audio": mixed_audio
                 });
                 tx.send(Message::Text(serde_json::to_string(&event).unwrap()))
                     .await

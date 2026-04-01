@@ -115,3 +115,44 @@ pub async fn realtime_native_capture_active(session_id: Option<String>) -> Resul
     let sid = session_id.unwrap_or_else(|| "meeting".to_string());
     Ok(crate::services::audio_input::is_active(&sid))
 }
+
+/// Start secondary mic capture for mixing into meeting audio.
+#[tauri::command]
+pub async fn start_secondary_mic(
+    session_id: Option<String>,
+    device_name: String,
+    settings_state: State<'_, SettingsState>,
+) -> Result<bool, String> {
+    let sid = session_id.unwrap_or_else(|| "meeting".to_string());
+    let (noise_gate, target_rate) = {
+        let s = settings_state.inner.lock().map_err(|e| e.to_string())?;
+        let rate = match s.translation.translation_method.as_str() {
+            "localVadGemini" | "localWhisper" => 16000,
+            _ => 24000,
+        };
+        (s.audio.noise_gate_threshold, rate)
+    };
+    crate::services::audio_mixer::start_secondary(&sid, &device_name, target_rate, noise_gate)?;
+    Ok(true)
+}
+
+/// Stop secondary mic capture.
+#[tauri::command]
+pub async fn stop_secondary_mic(
+    session_id: Option<String>,
+) -> Result<bool, String> {
+    let sid = session_id.unwrap_or_else(|| "meeting".to_string());
+    crate::services::audio_mixer::stop_secondary(&sid);
+    Ok(true)
+}
+
+/// Mute/unmute secondary mic capture.
+#[tauri::command]
+pub async fn set_secondary_mic_muted(
+    session_id: Option<String>,
+    muted: bool,
+) -> Result<bool, String> {
+    let sid = session_id.unwrap_or_else(|| "meeting".to_string());
+    crate::services::audio_mixer::set_secondary_muted(&sid, muted);
+    Ok(true)
+}

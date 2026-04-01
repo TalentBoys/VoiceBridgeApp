@@ -4,6 +4,7 @@ import { useMeeting } from '../../hooks/useMeeting'
 import { useAudioCapture } from '../../hooks/useAudioCapture'
 import { useAudioPlayback } from '../../hooks/useAudioPlayback'
 import { useGeminiVad } from '../../hooks/useGeminiVad'
+import { useLocalWhisper } from '../../hooks/useLocalWhisper'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useMeetingStore } from '../../stores/meetingStore'
 import { useAudioDevices } from '../../hooks/useAudioDevices'
@@ -80,6 +81,25 @@ export function MeetingView() {
   // Mic toggle for interpretation mode (default: on, AEC handles echo cancellation)
   const [interpMicOpen, setInterpMicOpen] = useState(true)
 
+  // Secondary mic for mixing into meeting audio
+  const [secondaryMicEnabled, setSecondaryMicEnabled] = useState(settings.meeting.enableSecondaryMic)
+  const [secondaryMicDeviceId, setSecondaryMicDeviceIdLocal] = useState(settings.meeting.secondaryMicDeviceId)
+  const [secondaryMicOpen, setSecondaryMicOpen] = useState(true)
+  const secondaryMicEnabledRef = useRef(secondaryMicEnabled)
+  secondaryMicEnabledRef.current = secondaryMicEnabled
+  const secondaryMicDeviceIdRef = useRef(secondaryMicDeviceId)
+  secondaryMicDeviceIdRef.current = secondaryMicDeviceId
+
+  const setSecondaryMicDeviceId = useCallback((id: string) => {
+    setSecondaryMicDeviceIdLocal(id)
+    updateSettings({ meeting: { ...settings.meeting, secondaryMicDeviceId: id } })
+  }, [settings.meeting, updateSettings])
+
+  const toggleSecondaryMic = useCallback((enabled: boolean) => {
+    setSecondaryMicEnabled(enabled)
+    updateSettings({ meeting: { ...settings.meeting, enableSecondaryMic: enabled } })
+  }, [settings.meeting, updateSettings])
+
   // Custom TTS must be configured for interpretation mode
   const ttsConfigured = Boolean(settings.api.ttsUrl)
 
@@ -123,8 +143,18 @@ export function MeetingView() {
 
   const isRecording = meetingSession.isRecording
   const isLocalVadGemini = settings.translation.translationMethod === 'localVadGemini'
+  const isLocalWhisper = settings.translation.translationMethod === 'localWhisper'
+  const isVadBased = isLocalVadGemini || isLocalWhisper
 
   // Gemini VAD hooks (used when translationMethod === 'localVadGemini')
+  const myMicFrameCountRef = useRef(0)
+  const onMyMicAudioLevel = useCallback((level: number) => {
+    myMicFrameCountRef.current++
+    // Log every 100 frames so we can tell if audio is flowing
+    if (myMicFrameCountRef.current % 100 === 1) {
+      debugLogRef.current(`[mymic] frame #${myMicFrameCountRef.current}, level=${level.toFixed(3)}`)
+    }
+  }, [])
   const geminiVadMeeting = useGeminiVad({
     sessionId: 'meeting',
     sourceLanguage: meetingSourceLang,
@@ -147,9 +177,59 @@ export function MeetingView() {
     startTimeRef: interpSession.startTimeRef,
     accumulatedPauseRef: interpSession.accumulatedPauseRef,
   })
+  // MyMic: independent VAD instance using default mic, entries go into meeting store
+  const geminiVadMyMic = useGeminiVad({
+    sessionId: 'mymic',
+    targetSessionId: 'meeting',
+    sourceLanguage: meetingSourceLang,
+    targetLanguage: meetingTargetLang,
+    deviceId: secondaryMicDeviceId,
+    sampleRate: settings.audio.sampleRate,
+    noiseGateThreshold: noiseGate,
+    onAudioLevel: onMyMicAudioLevel,
+    startTimeRef: meetingSession.startTimeRef,
+    accumulatedPauseRef: meetingSession.accumulatedPauseRef,
+  })
 
-  // Meeting mode audio capture (disabled when using localVadGemini — VAD handles capture)
-  const meetingCaptureEnabled = isRecording && meetingModeEnabled && meetingSession.sessionState === 'connected' && !isLocalVadGemini
+  // Local Whisper hooks (used when translationMethod === 'localWhisper')
+  const whisperMeeting = useLocalWhisper({
+    sessionId: 'meeting',
+    sourceLanguage: meetingSourceLang,
+    targetLanguage: meetingTargetLang,
+    deviceId: meetingInputDeviceId,
+    sampleRate: settings.audio.sampleRate,
+    noiseGateThreshold: noiseGate,
+    onAudioLevel: meetingSession.setAudioLevel,
+    startTimeRef: meetingSession.startTimeRef,
+    accumulatedPauseRef: meetingSession.accumulatedPauseRef,
+  })
+  const whisperInterp = useLocalWhisper({
+    sessionId: 'interpretation',
+    sourceLanguage: interpSourceLang,
+    targetLanguage: interpTargetLang,
+    deviceId: interpInputDeviceId,
+    sampleRate: settings.audio.sampleRate,
+    noiseGateThreshold: noiseGate,
+    onAudioLevel: interpSession.setAudioLevel,
+    startTimeRef: interpSession.startTimeRef,
+    accumulatedPauseRef: interpSession.accumulatedPauseRef,
+  })
+  // MyMic: independent Whisper VAD instance using default mic
+  const whisperMyMic = useLocalWhisper({
+    sessionId: 'mymic',
+    targetSessionId: 'meeting',
+    sourceLanguage: meetingSourceLang,
+    targetLanguage: meetingTargetLang,
+    deviceId: secondaryMicDeviceId,
+    sampleRate: settings.audio.sampleRate,
+    noiseGateThreshold: noiseGate,
+    onAudioLevel: onMyMicAudioLevel,
+    startTimeRef: meetingSession.startTimeRef,
+    accumulatedPauseRef: meetingSession.accumulatedPauseRef,
+  })
+
+  // Meeting mode audio capture (disabled when using VAD-based modes — VAD handles capture)
+  const meetingCaptureEnabled = isRecording && meetingModeEnabled && meetingSession.sessionState === 'connected' && !isVadBased
   const { setMuted: setMeetingCaptureMuted } = useAudioCapture({
     sessionId: 'meeting',
     deviceId: meetingInputDeviceId,
@@ -159,8 +239,8 @@ export function MeetingView() {
     enabled: meetingCaptureEnabled
   })
 
-  // Interpretation mode audio capture (disabled when using localVadGemini)
-  const interpCaptureEnabled = isRecording && interpModeEnabled && interpSession.sessionState === 'connected' && !isLocalVadGemini
+  // Interpretation mode audio capture (disabled when using VAD-based modes)
+  const interpCaptureEnabled = isRecording && interpModeEnabled && interpSession.sessionState === 'connected' && !isVadBased
   const { setMuted: setInterpCaptureMuted } = useAudioCapture({
     sessionId: 'interpretation',
     deviceId: interpInputDeviceId,
@@ -184,13 +264,27 @@ export function MeetingView() {
   useEffect(() => {
     setMeetingCaptureMuted(isPaused)
     geminiVadMeeting.setMuted(isPaused)
-  }, [isPaused, setMeetingCaptureMuted, geminiVadMeeting])
+    whisperMeeting.setMuted(isPaused)
+  }, [isPaused, setMeetingCaptureMuted, geminiVadMeeting, whisperMeeting])
 
   // Mute interpretation capture when paused OR when mic toggle is off
   useEffect(() => {
     setInterpCaptureMuted(isPaused || !interpMicOpen)
     geminiVadInterp.setMuted(isPaused || !interpMicOpen)
-  }, [isPaused, interpMicOpen, setInterpCaptureMuted, geminiVadInterp])
+    whisperInterp.setMuted(isPaused || !interpMicOpen)
+  }, [isPaused, interpMicOpen, setInterpCaptureMuted, geminiVadInterp, whisperInterp])
+
+  // Mute secondary mic when paused or toggled off
+  // For VAD modes: mute/unmute the MyMic hook instances
+  // For GPT Realtime: mute/unmute the Rust ring buffer mixer
+  useEffect(() => {
+    if (isVadBased) {
+      geminiVadMyMic.setMuted(isPaused || !secondaryMicOpen)
+      whisperMyMic.setMuted(isPaused || !secondaryMicOpen)
+    } else if (secondaryMicEnabled && isRecording) {
+      api.realtime.setSecondaryMicMuted('meeting', isPaused || !secondaryMicOpen).catch(() => {})
+    }
+  }, [isPaused, secondaryMicOpen, secondaryMicEnabled, isRecording, isVadBased, geminiVadMyMic, whisperMyMic])
 
   // Debug: monitor all realtime events for both sessions
   useEffect(() => {
@@ -350,6 +444,14 @@ export function MeetingView() {
         })
         if (isLocalVadGemini) {
           try { await geminiVadMeeting.start() } catch (e) { console.error('Gemini VAD meeting toggle start failed:', e) }
+          if (secondaryMicEnabledRef.current) {
+            try { await geminiVadMyMic.start() } catch (e) { console.error('MyMic VAD toggle start failed:', e) }
+          }
+        } else if (isLocalWhisper) {
+          try { await whisperMeeting.start() } catch (e) { console.error('Whisper meeting toggle start failed:', e) }
+          if (secondaryMicEnabledRef.current) {
+            try { await whisperMyMic.start() } catch (e) { console.error('MyMic Whisper toggle start failed:', e) }
+          }
         } else {
           await meetingSession.connectSession({
             sourceLanguage: meetingSourceLang,
@@ -360,13 +462,17 @@ export function MeetingView() {
       } else {
         if (isLocalVadGemini) {
           await geminiVadMeeting.stop()
+          if (geminiVadMyMic.isActive) await geminiVadMyMic.stop()
+        } else if (isLocalWhisper) {
+          await whisperMeeting.stop()
+          if (whisperMyMic.isActive) await whisperMyMic.stop()
         } else {
           await meetingSession.disconnectSession()
         }
         await meetingSession.stopMeeting()
       }
     }
-  }, [meetingModeEnabled, isRecording, meetingSession, meetingSourceLang, meetingTargetLang, isLocalVadGemini, geminiVadMeeting])
+  }, [meetingModeEnabled, isRecording, meetingSession, meetingSourceLang, meetingTargetLang, isLocalVadGemini, isLocalWhisper, geminiVadMeeting, whisperMeeting, geminiVadMyMic, whisperMyMic])
 
   const toggleInterpMode = useCallback(async () => {
     const newValue = !interpModeEnabled
@@ -379,6 +485,8 @@ export function MeetingView() {
         })
         if (isLocalVadGemini) {
           try { await geminiVadInterp.start() } catch (e) { console.error('Gemini VAD interp toggle start failed:', e) }
+        } else if (isLocalWhisper) {
+          try { await whisperInterp.start() } catch (e) { console.error('Whisper interp toggle start failed:', e) }
         } else {
           await interpSession.connectSession({
             sourceLanguage: interpSourceLang,
@@ -394,13 +502,15 @@ export function MeetingView() {
         setInterpMicOpen(true)
         if (isLocalVadGemini) {
           await geminiVadInterp.stop()
+        } else if (isLocalWhisper) {
+          await whisperInterp.stop()
         } else {
           await interpSession.disconnectSession()
         }
         await interpSession.stopMeeting()
       }
     }
-  }, [interpModeEnabled, isRecording, interpSession, interpSourceLang, interpTargetLang, stopPlayback, isLocalVadGemini, geminiVadInterp])
+  }, [interpModeEnabled, isRecording, interpSession, interpSourceLang, interpTargetLang, stopPlayback, isLocalVadGemini, isLocalWhisper, geminiVadInterp, whisperInterp])
 
   // Combined session state for controls bar
   const combinedSessionState = (() => {
@@ -575,6 +685,50 @@ export function MeetingView() {
                     </option>
                   ))}
                 </select>
+              </div>
+
+              {/* Secondary mic toggle + device */}
+              <div className="flex items-center gap-1.5 border-l border-border pl-2">
+                {!isRecording && (
+                  <label className="flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={secondaryMicEnabled}
+                      onChange={(e) => toggleSecondaryMic(e.target.checked)}
+                      disabled={isRecording}
+                      className="rounded border-border w-3 h-3"
+                    />
+                    <Mic size={11} className={secondaryMicEnabled ? 'text-blue-400' : 'text-muted-foreground'} />
+                    <span className="text-[10px] text-muted-foreground">{t('meeting.secondaryMic')}</span>
+                  </label>
+                )}
+                {secondaryMicEnabled && !isRecording && (
+                  <select
+                    value={secondaryMicDeviceId}
+                    onChange={(e) => setSecondaryMicDeviceId(e.target.value)}
+                    disabled={isRecording}
+                    className="px-1.5 py-1 rounded border border-border bg-background text-xs max-w-[140px] disabled:opacity-50"
+                  >
+                    <option value="">{t('meeting.selectDevice')}</option>
+                    {devices.filter(d => !d.isVirtualDevice).map((d) => (
+                      <option key={d.deviceId} value={d.deviceId}>{d.label}</option>
+                    ))}
+                  </select>
+                )}
+                {isRecording && secondaryMicEnabled && (
+                  <button
+                    onClick={() => setSecondaryMicOpen((prev) => !prev)}
+                    className={cn(
+                      'flex items-center gap-1 px-2 py-1 rounded-full text-[11px] transition-colors',
+                      secondaryMicOpen
+                        ? 'bg-blue-500/10 text-blue-600 hover:bg-blue-500/20'
+                        : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                    )}
+                  >
+                    {secondaryMicOpen ? <Mic size={11} /> : <MicOff size={11} />}
+                    {secondaryMicOpen ? t('meeting.micOn') : t('meeting.micOff')}
+                  </button>
+                )}
               </div>
 
               {/* Language pair */}
@@ -770,8 +924,8 @@ export function MeetingView() {
 
       {/* Shared toolbar: translation mode + noise gate */}
       <div className="px-6 py-2 flex items-center gap-4 border-b border-border">
-        {/* Translation mode toggle (hidden for localVadGemini since Gemini handles everything) */}
-        {!isLocalVadGemini && (
+        {/* Translation mode toggle (hidden for VAD-based modes since they handle everything locally) */}
+        {!isVadBased && (
         <button
           onClick={() => {
             setForceFallback(!forceFallback)
@@ -900,6 +1054,7 @@ export function MeetingView() {
           ttsDrainingRef.current = false
           ttsGenerationRef.current++
           setInterpMicOpen(true)
+          setSecondaryMicOpen(true)
 
           // Create meeting records for each enabled mode
           if (meetingModeEnabled) {
@@ -928,6 +1083,14 @@ export function MeetingView() {
               } catch (e) {
                 debugLogRef.current(`Gemini VAD meeting FAILED: ${e instanceof Error ? e.message : String(e)}`)
               }
+            } else if (isLocalWhisper) {
+              debugLogRef.current(`Starting Whisper meeting session: ${meetingSourceLang}→${meetingTargetLang}`)
+              try {
+                await whisperMeeting.start()
+                debugLogRef.current(`Whisper meeting session started`)
+              } catch (e) {
+                debugLogRef.current(`Whisper meeting FAILED: ${e instanceof Error ? e.message : String(e)}`)
+              }
             } else {
               debugLogRef.current(`Connecting meeting session: ${meetingSourceLang}→${meetingTargetLang}`)
               await meetingSession.connectSession({
@@ -947,6 +1110,14 @@ export function MeetingView() {
               } catch (e) {
                 debugLogRef.current(`Gemini VAD interp FAILED: ${e instanceof Error ? e.message : String(e)}`)
               }
+            } else if (isLocalWhisper) {
+              debugLogRef.current(`Starting Whisper interp session: ${interpSourceLang}→${interpTargetLang}`)
+              try {
+                await whisperInterp.start()
+                debugLogRef.current(`Whisper interp session started`)
+              } catch (e) {
+                debugLogRef.current(`Whisper interp FAILED: ${e instanceof Error ? e.message : String(e)}`)
+              }
             } else {
               debugLogRef.current(`Connecting interp session: ${interpSourceLang}→${interpTargetLang}`)
               await interpSession.connectSession({
@@ -958,6 +1129,33 @@ export function MeetingView() {
             }
           }
           debugLogRef.current(`--- START COMPLETE ---`)
+
+          // Start secondary mic capture if enabled
+          if (meetingModeEnabled && secondaryMicEnabledRef.current) {
+            if (isVadBased) {
+              // VAD modes: start independent MyMic VAD instance (uses default mic)
+              debugLogRef.current(`Starting MyMic VAD instance (default mic)`)
+              try {
+                if (isLocalVadGemini) {
+                  await geminiVadMyMic.start()
+                } else {
+                  await whisperMyMic.start()
+                }
+                debugLogRef.current(`MyMic VAD started`)
+              } catch (e) {
+                debugLogRef.current(`MyMic VAD FAILED: ${e instanceof Error ? e.message : String(e)}`)
+              }
+            } else if (secondaryMicDeviceIdRef.current) {
+              // GPT Realtime: use Rust ring buffer mixer
+              debugLogRef.current(`Starting secondary mic: ${secondaryMicDeviceIdRef.current}`)
+              try {
+                await api.realtime.startSecondaryMic('meeting', secondaryMicDeviceIdRef.current)
+                debugLogRef.current(`Secondary mic started`)
+              } catch (e) {
+                debugLogRef.current(`Secondary mic FAILED: ${e instanceof Error ? e.message : String(e)}`)
+              }
+            }
+          }
         }}
         onStop={async () => {
           setIsEnding(true)
@@ -966,6 +1164,10 @@ export function MeetingView() {
           ttsDrainingRef.current = false
           stopPlayback()
           setInterpMicOpen(true)
+          setSecondaryMicOpen(true)
+
+          // Stop secondary mic
+          api.realtime.stopSecondaryMic('meeting').catch(() => {})
 
           // Disconnect all sessions in parallel with a timeout so stopMeeting
           // always runs even if WebSocket close hangs.
@@ -981,12 +1183,25 @@ export function MeetingView() {
             if (geminiVadInterp.isActive) {
               disconnects.push(withTimeout(geminiVadInterp.stop(), 3000))
             }
+            if (geminiVadMyMic.isActive) {
+              disconnects.push(withTimeout(geminiVadMyMic.stop(), 3000))
+            }
+            // Stop Whisper sessions if active
+            if (whisperMeeting.isActive) {
+              disconnects.push(withTimeout(whisperMeeting.stop(), 3000))
+            }
+            if (whisperInterp.isActive) {
+              disconnects.push(withTimeout(whisperInterp.stop(), 3000))
+            }
+            if (whisperMyMic.isActive) {
+              disconnects.push(withTimeout(whisperMyMic.stop(), 3000))
+            }
             // Always disconnect WebSocket sessions that are not in 'disconnected' state,
             // regardless of mode toggle, to avoid orphaned WebSocket connections.
-            if (meetingSession.sessionState !== 'disconnected' && !geminiVadMeeting.isActive) {
+            if (meetingSession.sessionState !== 'disconnected' && !geminiVadMeeting.isActive && !whisperMeeting.isActive) {
               disconnects.push(withTimeout(meetingSession.disconnectSession(), 3000))
             }
-            if (interpSession.sessionState !== 'disconnected' && !geminiVadInterp.isActive) {
+            if (interpSession.sessionState !== 'disconnected' && !geminiVadInterp.isActive && !whisperInterp.isActive) {
               disconnects.push(withTimeout(interpSession.disconnectSession(), 3000))
             }
             await Promise.all(disconnects)

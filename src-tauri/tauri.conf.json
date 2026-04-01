@@ -37,6 +37,7 @@
   "bundle": {
     "active": true,
     "targets": ["dmg", "app"],
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/icon.png",
       "icons/32x32.png",
@@ -53,6 +54,12 @@
   "plugins": {
     "shell": {
       "open": true
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ5NjlGODdFNkY5RjAwRDUKUldUVkFKOXZmdmhwMmVZaW1ML2RnSG5IMDFGVzFvMW1ESk80dzF5NmRpREcwNkt5VkRQcmkxVGUK",
+      "endpoints": [
+        "https://github.com/TalentBoys/VoiceBridgeApp/releases/latest/download/latest.json"
+      ]
     }
   }
 }

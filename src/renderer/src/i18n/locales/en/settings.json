@@ -10,7 +10,8 @@
     "recording": "Recording",
     "appearance": "Appearance",
     "language": "Language",
-    "vadTest": "Local VAD Test"
+    "vadTest": "Local VAD Test",
+    "whisperModel": "Whisper Model"
   },
   "api": {
     "realtimeUrl": "Realtime API URL",
@@ -63,6 +64,8 @@
     "methodRealtime": "All by GPT Realtime",
     "methodLocalVadGemini": "Local VAD + Gemini",
     "methodLocalVadGeminiDesc": "Uses local voice activity detection and Gemini for transcription + translation. No GPT Realtime WebSocket needed.",
+    "methodLocalWhisper": "Local Whisper + Translation API",
+    "methodLocalWhisperDesc": "Uses local whisper.cpp for transcription (offline) + Fast Translation API for translation. Download the model first.",
     "fallbackModel": "Fast Translation Model",
     "fallbackModelDesc": "Chat API model used for fast translation (or as fallback when Realtime times out)",
     "realtimePrompt": "Realtime Translation Prompt",
@@ -198,5 +201,23 @@
       "en": "English",
       "ja": "日本語"
     }
+  },
+  "whisper": {
+    "model": "Model Size",
+    "modelDesc": "Tiny is faster but less accurate. Base offers better accuracy for most languages.",
+    "download": "Download",
+    "delete": "Delete",
+    "downloading": "Downloading...",
+    "downloaded": "Downloaded",
+    "notDownloaded": "Not downloaded",
+    "testModel": "Test Whisper Model"
+  },
+  "whisperTest": {
+    "desc": "Test local VAD and Whisper transcription. Speak into the microphone and see real-time transcription results.",
+    "transcribing": "Transcribing...",
+    "transcriptResult": "Transcript",
+    "modelLoading": "Loading Whisper model...",
+    "modelLoaded": "Whisper model loaded",
+    "modelNotDownloaded": "The selected Whisper model is not downloaded. Please download it in the Whisper Model section above."
   }
 }

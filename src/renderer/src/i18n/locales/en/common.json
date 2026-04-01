@@ -4,7 +4,8 @@
     "meeting": "Meeting",
     "learning": "Transcribe",
     "archive": "Archive",
-    "settings": "Settings"
+    "settings": "Settings",
+    "about": "About"
   },
   "status": {
     "connected": "Connected",
@@ -32,5 +33,18 @@
   "autoDetect": "Auto Detect",
   "noData": "No data",
   "loading": "Loading...",
-  "meetingInProgress": "Meeting in progress"
+  "meetingInProgress": "Meeting in progress",
+  "update": {
+    "title": "Update Available",
+    "newVersion": "New version v{{version}} is ready",
+    "releaseNotes": "Release Notes",
+    "updateNow": "Update Now",
+    "later": "Later",
+    "downloading": "Downloading {{progress}}%",
+    "restarting": "Restarting...",
+    "checkForUpdate": "Check for Update",
+    "checking": "Checking...",
+    "upToDate": "You're up to date!",
+    "checkFailed": "Update check failed"
+  }
 }

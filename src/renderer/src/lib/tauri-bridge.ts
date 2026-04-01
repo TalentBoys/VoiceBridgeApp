@@ -125,6 +125,16 @@ export const api = {
     isNativeCaptureActive: (sessionId: string) =>
       invoke<boolean>('realtime_native_capture_active', { sessionId }),
 
+    // Secondary mic capture for mixing into meeting audio
+    startSecondaryMic: (sessionId: string, deviceName: string) =>
+      invoke<boolean>('start_secondary_mic', { sessionId, deviceName }),
+
+    stopSecondaryMic: (sessionId: string) =>
+      invoke<boolean>('stop_secondary_mic', { sessionId }),
+
+    setSecondaryMicMuted: (sessionId: string, muted: boolean) =>
+      invoke<boolean>('set_secondary_mic_muted', { sessionId, muted }),
+
     onNativeAudioLevel: (sessionId: string, callback: (data: { level: number }) => void) => {
       return safeListener(`native-capture:${sessionId}:audio-level`, callback)
     },
@@ -272,6 +282,44 @@ export const api = {
 
     onNativeAudioLevel: (sessionId: string, callback: (data: { level: number }) => void) =>
       safeListener(`vad-native:${sessionId}:audio-level`, callback),
+  },
+
+  whisper: {
+    checkModel: (model: string) =>
+      invoke<{ exists: boolean; size: number }>('whisper_check_model', { model }),
+
+    downloadModel: (model: string) =>
+      invoke<void>('whisper_download_model', { model }),
+
+    deleteModel: (model: string) =>
+      invoke<void>('whisper_delete_model', { model }),
+
+    start: (sessionId: string) =>
+      invoke<boolean>('whisper_start', { sessionId }),
+
+    stop: (sessionId: string) =>
+      invoke<boolean>('whisper_stop', { sessionId }),
+
+    transcribe: (sessionId: string, audioBase64Wav: string, sourceLanguage?: string, targetLanguage?: string) =>
+      invoke<void>('whisper_transcribe', { sessionId, audioBase64Wav, sourceLanguage, targetLanguage }),
+
+    onTranscript: (sessionId: string, callback: (data: { text: string }) => void) =>
+      safeListener(`whisper:${sessionId}:transcript`, callback),
+
+    onDone: (sessionId: string, callback: (data: { original: string; translation: string }) => void) =>
+      safeListener(`whisper:${sessionId}:done`, callback),
+
+    onError: (sessionId: string, callback: (data: { error: string }) => void) =>
+      safeListener(`whisper:${sessionId}:error`, callback),
+
+    onDownloadProgress: (callback: (data: { model: string; downloaded: number; total: number; percent: number }) => void) =>
+      safeListener('whisper:model-download:progress', callback),
+
+    onDownloadDone: (callback: (data: { model: string; size: number }) => void) =>
+      safeListener('whisper:model-download:done', callback),
+
+    onDownloadError: (callback: (data: { model: string; error: string }) => void) =>
+      safeListener('whisper:model-download:error', callback),
   },
 
   learning: {
